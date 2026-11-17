@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+
+{% block title %}Auto Recovery - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Automatic Recovery & Rescheduling Engine (Engine 4){% endblock %}
+
+{% block content %}
+<!-- Engine 4 Auto Recovery Overview Header -->
+<div class="card card-custom p-3 mb-4 shadow-sm border-start border-4 border-info">
+    <div class="d-flex flex-wrap align-items-center justify-content-between">
+        <div class="d-flex align-items-center">
+            <div class="bg-info-subtle text-info p-2 rounded me-3">
+                <i class="bi bi-arrow-repeat fs-3"></i>
+            </div>
+            <div>
+                <div class="d-flex align-items-center gap-2">
+                    <h6 class="fw-bold mb-0">Engine 4: Autonomous Recovery & Rescheduling Pipeline</h6>
+                    <span id="recovery-status-pill" class="badge bg-success-subtle text-success border border-success-subtle">
+                        <i class="bi bi-check-circle me-1"></i>ALL BOOKINGS OPERATIONAL
+                    </span>
+                </div>
+                <small class="text-muted">Automatically reallocates stranded EVs to alternative matching ports when hardware or grid failures occur.</small>
+            </div>
+        </div>
+        <div class="mt-2 mt-md-0 d-flex gap-2">
+            <button class="btn btn-sm btn-outline-secondary" onclick="loadRecoveryCandidates()">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+            <button class="btn btn-sm btn-primary fw-semibold" id="btn-run-full-recovery" onclick="executeFullRecovery()">
+                <i class="bi bi-play-circle me-1"></i>Execute Auto-Recovery
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Alert Banner -->
+<div id="recovery-alert" class="alert d-none py-2 small" role="alert"></div>
+
+<!-- 1. Recovery Pipeline Workflow Strategy Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card card-custom h-100 p-3 bg-light border-start border-3 border-primary">
+            <div class="d-flex align-items-center mb-2">
+                <span class="badge bg-primary rounded-circle me-2 p-2">1</span>
+                <strong class="text-dark small">Anomalous Event Detection</strong>
+            </div>
+            <p class="small text-muted mb-0">Detects <code>CHARGER_FAILURE</code> or <code>GRID_OVERLOAD</code> and immediately isolates affected reservations.</p>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card card-custom h-100 p-3 bg-light border-start border-3 border-success">
+            <div class="d-flex align-items-center mb-2">
+                <span class="badge bg-success rounded-circle me-2 p-2">2</span>
+                <strong class="text-dark small">Strategy 1: In-Station Reallocation</strong>
+            </div>
+            <p class="small text-muted mb-0">Searches the station for an alternative idle charger with compatible connector, power rating, and non-overlapping slot.</p>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card card-custom h-100 p-3 bg-light border-start border-3 border-warning">
+            <div class="d-flex align-items-center mb-2">
+                <span class="badge bg-warning text-dark rounded-circle me-2 p-2">3</span>
+                <strong class="text-dark small">Strategy 2: Prioritized Queue Bump</strong>
+            </div>
+            <p class="small text-muted mb-0">If no immediate port is open, places the EV into the Waiting Queue at elevated priority so they are served first.</p>
+        </div>
+    </div>
+</div>
+
+<!-- 2. Disrupted Bookings Awaiting Recovery Table -->
+<div class="card card-custom shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <div>
+            <h6 class="fw-bold mb-0 text-danger"><i class="bi bi-exclamation-octagon text-danger me-2"></i>Disrupted Appointments Awaiting Auto-Recovery</h6>
+            <small class="text-muted">Bookings impacted by port failure or flagged as FAILED</small>
+        </div>
+        <span class="badge bg-danger-subtle text-danger" id="candidates-count-badge">0 Pending</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase">
+                <tr>
+                    <th>Booking Ref</th>
+                    <th>Vehicle</th>
+                    <th>Station</th>
+                    <th>Original Port</th>
+                    <th>Time Slot</th>
+                    <th>Priority</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="candidates-tbody">
+                <tr>
+                    <td colspan="7" class="text-center py-4 text-muted">
+                        <div class="spinner-border spinner-border-sm text-primary me-1"></div> Checking for disrupted bookings...
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 3. Recovery Decisions History Table -->
+<div class="card card-custom shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-primary me-2"></i>Recent Recovery &amp; Reallocation Decisions</h6>
+            <small class="text-muted">Immutable events recorded in <code>audit_logs</code> (event_type: AUTO_RECOVERY)</small>
+        </div>
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Engine 4 Log</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase">
+                <tr>
+                    <th>Log ID</th>
+                    <th>Booking Ref</th>
+                    <th>Station</th>
+                    <th>Port Reallocation</th>
+                    <th>Resolution Description</th>
+                    <th>Timestamp</th>
+                </tr>
+            </thead>
+            <tbody id="history-tbody">
+                <tr>
+                    <td colspan="6" class="text-center py-3 text-muted">Loading recovery history...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const recoveryAlert = document.getElementById("recovery-alert");
+
+function showAlert(message, type = "success") {
+    recoveryAlert.className = `alert alert-${type} py-2 small d-block mb-3`;
+    recoveryAlert.textContent = message;
+    setTimeout(() => recoveryAlert.className = "alert d-none py-2 small", 4500);
+}
+
+// Load disrupted candidates
+async function loadRecoveryCandidates() {
+    const tbody = document.getElementById("candidates-tbody");
+    const countBadge = document.getElementById("candidates-count-badge");
+    const statusPill = document.getElementById("recovery-status-pill");
+
+    try {
+        const res = await ApiService.getRecoveryCandidates();
+        const candidates = res.candidates || [];
+        countBadge.textContent = `${candidates.length} Pending`;
+
+        if (candidates.length === 0) {
+            statusPill.className = "badge bg-success-subtle text-success border border-success-subtle";
+            statusPill.innerHTML = `<i class="bi bi-check-circle me-1"></i>ALL BOOKINGS OPERATIONAL`;
+
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="7" class="text-center py-5 text-muted">
+                        <i class="bi bi-check2-circle text-success fs-1 d-block mb-2"></i>
+                        <strong>No Disrupted Bookings</strong>
+                        <div class="small">All charging appointments are healthy and safely scheduled.</div>
+                    </td>
+                </tr>`;
+            loadRecoveryHistory();
+            return;
+        }
+
+        statusPill.className = "badge bg-danger p-2";
+        statusPill.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i>${candidates.length} BOOKING(S) DISRUPTED`;
+
+        tbody.innerHTML = "";
+        candidates.forEach(c => {
+            const isEmerg = c.priority === "EMERGENCY" || c.is_emergency;
+            const tr = document.createElement("tr");
+            tr.className = "table-warning";
+            tr.innerHTML = `
+                <td><strong class="font-monospace text-primary">${c.booking_reference}</strong></td>
+                <td>
+                    <span class="fw-semibold">${c.model_name}</span><br>
+                    <span class="badge bg-light text-dark border">${c.vehicle_number}</span>
+                </td>
+                <td>${c.station_name}</td>
+                <td>
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">${c.charger_identifier || 'Faulty Port'}</span>
+                </td>
+                <td>${c.booking_date} (${c.start_time}-${c.end_time})</td>
+                <td>${isEmerg ? '<span class="badge bg-danger p-1"><i class="bi bi-star-fill me-1"></i>EMERGENCY</span>' : '<span class="badge bg-light text-dark border">REGULAR</span>'}</td>
+                <td>
+                    <button class="btn btn-sm btn-primary py-0" onclick="recoverSingle(${c.id})">
+                        <i class="bi bi-magic me-1"></i>Auto-Recover
+                    </button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        loadRecoveryHistory();
+
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">Error loading candidates: ${err.message}</td></tr>`;
+    }
+}
+
+// Load recovery history from audit_logs
+async function loadRecoveryHistory() {
+    const tbody = document.getElementById("history-tbody");
+    try {
+        const res = await ApiService.getRecoveryHistory(15);
+        const history = res.history || [];
+
+        if (history.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center py-3 text-muted">No historical auto-recovery records yet.</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = "";
+        history.forEach(h => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td class="font-monospace">${h.id}</td>
+                <td class="font-monospace text-primary fw-semibold">${h.booking_reference || '-'}</td>
+                <td>${h.station_name || '-'}</td>
+                <td>${h.charger_identifier ? `<span class="badge bg-success-subtle text-success border border-success-subtle">${h.charger_identifier}</span>` : '<span class="badge bg-secondary">Queue Bump</span>'}</td>
+                <td>${h.description}</td>
+                <td class="text-muted small">${h.created_at}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-2">Error loading recovery history: ${err.message}</td></tr>`;
+    }
+}
+
+// Execute Full Auto Recovery
+async function executeFullRecovery() {
+    const btn = document.getElementById("btn-run-full-recovery");
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Recovering...`;
+
+    try {
+        const res = await ApiService.runAutoRecovery({});
+        showAlert(res.message, "success");
+        loadRecoveryCandidates();
+    } catch (err) {
+        showAlert(err.message, "danger");
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="bi bi-play-circle me-1"></i>Execute Auto-Recovery`;
+    }
+}
+
+// Recover single booking
+async function recoverSingle(bookingId) {
+    try {
+        const res = await ApiService.rescheduleSingleBooking(bookingId);
+        const rec = res.recovery || {};
+        showAlert(rec.message || "Booking successfully recovered.", "success");
+        loadRecoveryCandidates();
+    } catch (err) {
+        showAlert(err.message, "danger");
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    loadRecoveryCandidates();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+
+{% block title %}Booking History - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Booking Management & Lifecycle Records (Engine 2 – DBMS){% endblock %}
+
+{% block content %}
+<div class="card card-custom shadow-sm mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center py-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-primary me-2"></i>My Charging Reservations</h6>
+            <small class="text-muted">Transactionally protected with strict double-booking prevention</small>
+        </div>
+        <div class="d-flex gap-2 mt-2 mt-sm-0 align-items-center">
+            <!-- Status Filter -->
+            <select class="form-select form-select-sm" id="filter-status" style="width: 140px;" onchange="loadBookings()">
+                <option value="">All Statuses</option>
+                <option value="PENDING">PENDING</option>
+                <option value="CONFIRMED">CONFIRMED</option>
+                <option value="CHARGING">CHARGING</option>
+                <option value="COMPLETED">COMPLETED</option>
+                <option value="CANCELLED">CANCELLED</option>
+            </select>
+            <button class="btn btn-sm btn-outline-secondary" onclick="loadBookings()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+            <a href="/book" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg me-1"></i>New Booking</a>
+        </div>
+    </div>
+
+    <!-- Alert Banner -->
+    <div id="history-alert" class="alert d-none m-3 py-2 small" role="alert"></div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase">
+                <tr>
+                    <th>Reference</th>
+                    <th>Vehicle</th>
+                    <th>Station & Port</th>
+                    <th>Date & Time Slot</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Actions (Lifecycle)</th>
+                </tr>
+            </thead>
+            <tbody id="bookings-tbody">
+                <tr>
+                    <td colspan="7" class="text-center py-4 text-muted">
+                        <div class="spinner-border spinner-border-sm text-primary me-1"></div> Loading bookings from MySQL...
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Cancel Confirmation Modal -->
+<div class="modal fade" id="cancelModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>Cancel Charging Reservation</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small">
+                Are you sure you want to cancel booking <strong id="cancel-ref-text"></strong>? 
+                This will release the reserved charger and make it available for other drivers.
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Keep Booking</button>
+                <button type="button" class="btn btn-sm btn-danger fw-semibold" id="btn-confirm-cancel">Confirm Cancellation</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Admin Manual Confirm Modal -->
+<div class="modal fade" id="confirmModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold text-success"><i class="bi bi-check2-circle me-2"></i>Confirm Charging Reservation</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small">
+                Are you sure you want to manually confirm booking <strong id="confirm-ref-text"></strong> for vehicle <strong id="confirm-veh-text"></strong>?<br><br>
+                This will update the booking status in MySQL from <strong>PENDING</strong> to <strong>CONFIRMED</strong>, allocate the charging slot, and update the dashboard in real time.
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-success fw-semibold" id="btn-confirm-action">Confirm Booking</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let activeBookingIdToCancel = null;
+let activeBookingIdToConfirm = null;
+const cancelModal = new bootstrap.Modal(document.getElementById("cancelModal"));
+const confirmModal = new bootstrap.Modal(document.getElementById("confirmModal"));
+const historyAlert = document.getElementById("history-alert");
+
+function showAlert(message, type = "success") {
+    historyAlert.className = `alert alert-${type} py-2 small d-block m-3`;
+    historyAlert.textContent = message;
+    setTimeout(() => {
+        historyAlert.className = "alert d-none m-3 py-2 small";
+    }, 4500);
+}
+
+async function loadBookings() {
+    const tbody = document.getElementById("bookings-tbody");
+    const statusFilter = document.getElementById("filter-status").value;
+
+    try {
+        const params = {};
+        if (statusFilter) params.status = statusFilter;
+
+        const res = await ApiService.getBookings(params);
+        const bookings = res.bookings || [];
+
+        if (bookings.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="7" class="text-center py-5 text-muted">
+                        <i class="bi bi-journal-x fs-1 text-muted d-block mb-2"></i>
+                        No matching bookings found. <a href="/book" class="fw-semibold">Schedule a charging slot</a>.
+                    </td>
+                </tr>`;
+            return;
+        }
+
+        tbody.innerHTML = "";
+        bookings.forEach(b => {
+            const isEmerg = b.priority === "EMERGENCY" || b.is_emergency;
+            
+            let statusBadge = "";
+            if (b.status === "CONFIRMED") {
+                statusBadge = '<span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1"><i class="bi bi-check-circle me-1"></i>CONFIRMED</span>';
+            } else if (b.status === "PENDING") {
+                statusBadge = '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning px-2 py-1"><i class="bi bi-hourglass-split me-1"></i>PENDING</span>';
+            } else if (b.status === "CHARGING") {
+                statusBadge = '<span class="badge bg-primary px-2 py-1"><i class="bi bi-lightning-charge-fill me-1"></i>CHARGING</span>';
+            } else if (b.status === "COMPLETED") {
+                statusBadge = '<span class="badge bg-secondary-subtle text-secondary border px-2 py-1"><i class="bi bi-flag-fill me-1"></i>COMPLETED</span>';
+            } else if (b.status === "CANCELLED") {
+                statusBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1"><i class="bi bi-x-circle me-1"></i>CANCELLED</span>';
+            } else {
+                statusBadge = `<span class="badge bg-warning-subtle text-dark border px-2 py-1">${b.status}</span>`;
+            }
+
+            const portText = b.charger_identifier 
+                ? `<span class="badge bg-primary-subtle text-primary border border-primary-subtle">${b.charger_identifier} (${b.power_rating_kw} kW)</span>`
+                : `<span class="badge bg-secondary-subtle text-secondary">Awaiting Allocation</span>`;
+
+            // Action Buttons based on lifecycle
+            let actionBtns = "";
+            if (b.status === "PENDING") {
+                actionBtns = `
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-sm btn-success py-0" title="Manually Confirm Booking" onclick="promptConfirm(${b.id}, '${b.booking_reference}', '${b.vehicle_number}')">
+                            <i class="bi bi-check-circle-fill me-1"></i>CONFIRM
+                        </button>
+                        <button class="btn btn-sm btn-outline-danger py-0" title="Cancel slot" onclick="promptCancel(${b.id}, '${b.booking_reference}')">
+                            <i class="bi bi-x-circle"></i>
+                        </button>
+                    </div>`;
+            } else if (b.status === "CONFIRMED") {
+                actionBtns = `
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-sm btn-outline-primary py-0" title="Plug-in EV" onclick="transitionStatus(${b.id}, 'CHARGING')">
+                            <i class="bi bi-play-circle me-1"></i>Start
+                        </button>
+                        <button class="btn btn-sm btn-outline-danger py-0" title="Cancel slot" onclick="promptCancel(${b.id}, '${b.booking_reference}')">
+                            <i class="bi bi-x-circle"></i>
+                        </button>
+                    </div>`;
+            } else if (b.status === "CHARGING") {
+                actionBtns = `
+                    <button class="btn btn-sm btn-success py-0" title="Complete session" onclick="transitionStatus(${b.id}, 'COMPLETED')">
+                        <i class="bi bi-check-all me-1"></i>Complete
+                    </button>`;
+            } else {
+                actionBtns = `<span class="text-muted small"><i class="bi bi-lock me-1"></i>Closed</span>`;
+            }
+
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td>
+                    <strong class="font-monospace ${isEmerg ? 'text-danger' : 'text-primary'}">${b.booking_reference}</strong>
+                    <div class="text-muted small">${b.energy_demanded_kwh ? b.energy_demanded_kwh + ' kWh' : 'Standard'}</div>
+                </td>
+                <td>
+                    <span class="fw-semibold">${b.model_name}</span><br>
+                    <span class="badge bg-light text-dark border">${b.vehicle_number}</span>
+                </td>
+                <td>
+                    <span>${b.station_name}</span><br>
+                    ${portText}
+                </td>
+                <td>
+                    <div class="fw-semibold">${b.booking_date}</div>
+                    <div class="font-monospace text-secondary">${b.start_time.substring(0, 5)} - ${b.end_time.substring(0, 5)}</div>
+                </td>
+                <td>${isEmerg ? '<span class="badge bg-danger p-2"><i class="bi bi-star-fill me-1"></i>EMERGENCY</span>' : '<span class="badge bg-light text-dark border">REGULAR</span>'}</td>
+                <td>${statusBadge}</td>
+                <td>${actionBtns}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">Error loading bookings: ${err.message}</td></tr>`;
+    }
+}
+
+async function transitionStatus(bookingId, newStatus) {
+    try {
+        const res = await ApiService.updateBookingStatus(bookingId, newStatus);
+        showAlert(res.message, "success");
+        loadBookings();
+    } catch (err) {
+        showAlert(err.message, "danger");
+    }
+}
+
+function promptCancel(bookingId, bookingRef) {
+    activeBookingIdToCancel = bookingId;
+    document.getElementById("cancel-ref-text").textContent = bookingRef;
+    cancelModal.show();
+}
+
+function promptConfirm(bookingId, bookingRef, vehicleNumber) {
+    activeBookingIdToConfirm = bookingId;
+    document.getElementById("confirm-ref-text").textContent = bookingRef;
+    document.getElementById("confirm-veh-text").textContent = vehicleNumber || "";
+    confirmModal.show();
+}
+
+document.getElementById("btn-confirm-action")?.addEventListener("click", async () => {
+    if (!activeBookingIdToConfirm) return;
+    try {
+        const res = await ApiService.confirmBooking(activeBookingIdToConfirm);
+        confirmModal.hide();
+        showAlert(res.message || "Booking successfully confirmed!", "success");
+        await loadBookings();
+    } catch (err) {
+        confirmModal.hide();
+        showAlert(err.message, "danger");
+    }
+});
+
+document.getElementById("btn-confirm-cancel")?.addEventListener("click", async () => {
+    if (!activeBookingIdToCancel) return;
+    try {
+        const res = await ApiService.cancelBooking(activeBookingIdToCancel);
+        cancelModal.hide();
+        showAlert(res.message, "warning");
+        loadBookings();
+    } catch (err) {
+        cancelModal.hide();
+        showAlert(err.message, "danger");
+    }
+});
+
+document.addEventListener("DOMContentLoaded", loadBookings);
+</script>
+{% endblock %}

@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Register - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Create New Driver Account{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center my-4">
+    <div class="col-md-8 col-lg-6">
+        <div class="card card-custom shadow-sm">
+            <div class="card-header text-center bg-white py-3">
+                <i class="bi bi-person-plus text-primary fs-2"></i>
+                <h4 class="fw-bold mb-1 mt-2">Driver Registration</h4>
+                <p class="text-muted small mb-0">Create your account to schedule EV charging slots</p>
+            </div>
+            <div class="card-body p-4">
+                <!-- Feedback Alert Container -->
+                <div id="register-alert" class="alert d-none py-2 small" role="alert"></div>
+
+                <form id="register-form">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label for="reg-fullname" class="form-label fw-semibold small">Full Name</label>
+                            <input type="text" class="form-control" id="reg-fullname" placeholder="e.g. Priya Patel" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="reg-email" class="form-label fw-semibold small">Email Address</label>
+                            <input type="email" class="form-control" id="reg-email" placeholder="priya@example.com" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="reg-phone" class="form-label fw-semibold small">Phone Number (Optional)</label>
+                            <input type="tel" class="form-control" id="reg-phone" placeholder="10-digit number" pattern="[0-9]{10}">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="reg-password" class="form-label fw-semibold small">Password</label>
+                            <input type="password" class="form-control" id="reg-password" placeholder="At least 6 characters" minlength="6" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="reg-confirm" class="form-label fw-semibold small">Confirm Password</label>
+                            <input type="password" class="form-control" id="reg-confirm" placeholder="Re-enter password" required>
+                        </div>
+                    </div>
+
+                    <div class="d-grid mt-4">
+                        <button type="submit" class="btn btn-primary fw-semibold" id="register-submit-btn">
+                            <i class="bi bi-person-check me-1"></i> Register Account
+                        </button>
+                    </div>
+                </form>
+
+                <div class="text-center mt-3 pt-3 border-top">
+                    <p class="small text-muted mb-0">Already registered? <a href="/login" class="fw-semibold text-primary">Sign In</a></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const regForm = document.getElementById("register-form");
+const regAlert = document.getElementById("register-alert");
+const submitBtn = document.getElementById("register-submit-btn");
+
+regForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    regAlert.className = "alert d-none";
+
+    const full_name = document.getElementById("reg-fullname").value.trim();
+    const email = document.getElementById("reg-email").value.trim();
+    const phone = document.getElementById("reg-phone").value.trim();
+    const password = document.getElementById("reg-password").value;
+    const confirm_password = document.getElementById("reg-confirm").value;
+
+    if (password !== confirm_password) {
+        regAlert.className = "alert alert-warning py-2 small d-block";
+        regAlert.textContent = "Passwords do not match. Please re-enter.";
+        return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Registering...`;
+
+    try {
+        const result = await ApiService.registerUser({
+            full_name,
+            email,
+            phone,
+            password,
+            confirm_password
+        });
+        regAlert.className = "alert alert-success py-2 small d-block";
+        regAlert.textContent = `${result.message} Redirecting to login...`;
+        
+        setTimeout(() => {
+            window.location.href = "/login";
+        }, 1200);
+    } catch (err) {
+        regAlert.className = "alert alert-danger py-2 small d-block";
+        regAlert.textContent = err.message || "Registration failed.";
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `<i class="bi bi-person-check me-1"></i> Register Account`;
+    }
+});
+</script>
+{% endblock %}

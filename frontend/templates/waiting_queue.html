@@ -1,0 +1,355 @@
+{% extends "base.html" %}
+
+{% block title %}Waiting Queue - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Live Waiting Queue & Priority Dispatch (Engine 3){% endblock %}
+
+{% block content %}
+<!-- Engine 3 Header Banner -->
+<div class="card card-custom p-3 mb-4 shadow-sm border-start border-4 border-warning">
+    <div class="d-flex flex-wrap align-items-center justify-content-between">
+        <div class="d-flex align-items-center">
+            <div class="bg-warning-subtle text-warning p-2 rounded me-3">
+                <i class="bi bi-hourglass-split fs-4"></i>
+            </div>
+            <div>
+                <h6 class="fw-bold mb-0">Engine 3: Concurrency & Priority Scheduling (OS Principles)</h6>
+                <small class="text-muted">
+                    Emergency EVs (Level 3) preempt normal requests. Within each priority tier, requests are served in strict First-In-First-Out (FIFO) arrival order.
+                </small>
+            </div>
+        </div>
+        <div class="mt-2 mt-md-0 d-flex gap-2">
+            <button class="btn btn-sm btn-outline-secondary" onclick="loadQueue()">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+            {% if session.get('user_id') %}
+            <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#joinQueueModal">
+                <i class="bi bi-plus-circle me-1"></i>Join Queue
+            </button>
+            {% endif %}
+            {% if session.get('user_role') == 'ADMIN' %}
+            <button class="btn btn-sm btn-warning fw-semibold text-dark" id="btn-process-next">
+                <i class="bi bi-play-circle-fill me-1"></i>Process Next (Dispatch)
+            </button>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Alert Banner -->
+<div id="queue-alert" class="alert d-none py-2 small" role="alert"></div>
+
+<!-- Station Filter & Stats Card -->
+<div class="card card-custom p-3 mb-4 shadow-sm">
+    <div class="row g-3 align-items-center">
+        <div class="col-md-5">
+            <label class="form-label small fw-semibold mb-1">Filter by Charging Hub</label>
+            <select class="form-select form-select-sm" id="queue-filter-station">
+                <option value="ALL" selected>All Stations</option>
+            </select>
+        </div>
+        <div class="col-md-7 d-flex flex-wrap gap-3 justify-content-md-end mt-md-4">
+            <div class="d-flex align-items-center">
+                <span class="badge bg-danger me-2">Level 3</span>
+                <span class="small text-muted">Emergency Preemption</span>
+            </div>
+            <div class="d-flex align-items-center">
+                <span class="badge bg-light text-dark border me-2">Level 1</span>
+                <span class="small text-muted">Normal Priority (FIFO)</span>
+            </div>
+            <div class="d-flex align-items-center">
+                <span class="badge bg-primary-subtle text-primary border me-1" id="total-waiting-badge">0</span>
+                <span class="small text-muted">Waiting</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Queue Table Card -->
+<div class="card card-custom shadow-sm mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center py-3">
+        <h6 class="fw-bold mb-0"><i class="bi bi-list-ol text-primary me-2"></i>Live Priority-Ordered Waiting Queue</h6>
+        <span class="badge bg-success-subtle text-success border border-success-subtle">Real-Time MySQL Dispatch</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small text-uppercase">
+                <tr>
+                    <th>Queue Pos</th>
+                    <th>Booking Ref</th>
+                    <th>Vehicle Details</th>
+                    <th>Target Station</th>
+                    <th>Priority Level</th>
+                    <th>Arrival Time (FIFO)</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody class="small" id="queue-tbody">
+                <tr>
+                    <td colspan="8" class="text-center py-4 text-muted">
+                        <div class="spinner-border spinner-border-sm text-primary me-1"></div> Loading queue from MySQL...
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Scheduling Engine Logic Breakdown -->
+<div class="p-4 bg-white rounded-3 border shadow-sm">
+    <h6 class="fw-bold text-dark mb-2"><i class="bi bi-cpu-fill text-primary me-2"></i>Engine 3 Scheduling & Concurrency Guarantees</h6>
+    <div class="row g-3 small text-muted">
+        <div class="col-md-4">
+            <strong class="text-dark d-block mb-1">1. Priority Preemption:</strong>
+            <code>priority_level = 3</code> (Emergency) requests jump ahead of normal vehicles regardless of arrival time.
+        </div>
+        <div class="col-md-4">
+            <strong class="text-dark d-block mb-1">2. FIFO Fairness:</strong>
+            Requests of identical priority level are served in strict timestamp arrival sequence (<code>joined_at ASC</code>).
+        </div>
+        <div class="col-md-4">
+            <strong class="text-dark d-block mb-1">3. Concurrency Protection:</strong>
+            Dispatch transitions are row-locked using <code>SELECT ... FOR UPDATE</code> transactions, preventing double-processing.
+        </div>
+    </div>
+</div>
+
+<!-- ================= JOIN QUEUE MODAL ================= -->
+{% if session.get('user_id') %}
+<div class="modal fade" id="joinQueueModal" tabindex="-1" aria-labelledby="joinQueueModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="joinQueueModalLabel">
+                    <i class="bi bi-hourglass-top text-primary me-2"></i>Join Charging Queue
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="join-queue-form">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Select Your Registered EV</label>
+                        <select class="form-select" id="queue-vehicle-select" required>
+                            <!-- Populated dynamically via JS -->
+                        </select>
+                        <div class="form-text small">Priority is assigned based on verified vehicle registration.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Select Charging Hub</label>
+                        <select class="form-select" id="queue-station-select" required>
+                            <!-- Populated dynamically via JS -->
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Estimated Energy Demanded (kWh)</label>
+                        <div class="input-group">
+                            <input type="number" step="0.5" min="1" max="150" class="form-control" id="queue-energy-input" value="30.0">
+                            <span class="input-group-text">kWh</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="btn-submit-queue">Confirm Entry</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const currentUserId = {{ session.get('user_id', 0) }};
+const isAdmin = {{ 'true' if session.get('user_role') == 'ADMIN' else 'false' }};
+const queueTbody = document.getElementById("queue-tbody");
+const queueAlert = document.getElementById("queue-alert");
+const filterStation = document.getElementById("queue-filter-station");
+const totalWaitingBadge = document.getElementById("total-waiting-badge");
+
+// Load stations into filter and modal select
+async function loadStationsData() {
+    try {
+        const res = await ApiService.getStations();
+        const stationSelect = document.getElementById("queue-station-select");
+        
+        res.stations.forEach(s => {
+            const opt = document.createElement("option");
+            opt.value = s.id;
+            opt.textContent = `${s.station_name} (#${s.id})`;
+            filterStation.appendChild(opt);
+
+            if (stationSelect) {
+                const modalOpt = document.createElement("option");
+                modalOpt.value = s.id;
+                modalOpt.textContent = `${s.station_name} (Capacity: ${s.max_grid_capacity_kw} kW)`;
+                stationSelect.appendChild(modalOpt);
+            }
+        });
+    } catch (err) {
+        console.error("Failed to load stations:", err);
+    }
+}
+
+// Load current user's vehicles for queue modal
+async function loadUserVehicles() {
+    const vehSelect = document.getElementById("queue-vehicle-select");
+    if (!vehSelect) return;
+
+    try {
+        const res = await ApiService.getVehicles();
+        vehSelect.innerHTML = "";
+
+        if (!res.vehicles || res.vehicles.length === 0) {
+            vehSelect.innerHTML = `<option value="">No registered EVs found. Please add a vehicle first.</option>`;
+            document.getElementById("btn-submit-queue").disabled = true;
+            return;
+        }
+
+        res.vehicles.forEach(v => {
+            const opt = document.createElement("option");
+            opt.value = v.id;
+            const emergTag = v.is_emergency ? " [EMERGENCY]" : "";
+            opt.textContent = `${v.vehicle_number} - ${v.model_name}${emergTag} (${v.charging_type})`;
+            vehSelect.appendChild(opt);
+        });
+    } catch (err) {
+        console.error("Failed to load user vehicles:", err);
+    }
+}
+
+// Load and display waiting queue
+async function loadQueue() {
+    const sId = filterStation.value === "ALL" ? null : filterStation.value;
+
+    try {
+        const res = await ApiService.getQueue(sId);
+        const items = res.queue || [];
+        totalWaitingBadge.textContent = items.length;
+
+        if (items.length === 0) {
+            queueTbody.innerHTML = `
+                <tr>
+                    <td colspan="8" class="text-center py-4 text-muted">
+                        <i class="bi bi-check-circle text-success fs-3 d-block mb-1"></i>
+                        No vehicles waiting in this queue. All chargers ready for allocation.
+                    </td>
+                </tr>`;
+            return;
+        }
+
+        queueTbody.innerHTML = "";
+        items.forEach((item, index) => {
+            const pos = item.calculated_position || (index + 1);
+            const isEmerg = item.priority_level === 3;
+            const rowClass = isEmerg ? "table-danger" : "";
+
+            const priorityBadge = isEmerg
+                ? `<span class="badge bg-danger p-2"><i class="bi bi-star-fill me-1"></i>EMERGENCY (Level 3)</span>`
+                : `<span class="badge bg-light text-dark border p-2">NORMAL (Level 1)</span>`;
+
+            const posBadge = pos === 1
+                ? `<span class="badge bg-success rounded-pill px-3 py-2 fs-6">#1 (Next)</span>`
+                : `<span class="badge bg-secondary rounded-pill px-3 py-1">#${pos}</span>`;
+
+            // Cancel action available to owner or admin
+            const canCancel = (item.user_id === currentUserId) || isAdmin;
+            const cancelBtn = canCancel
+                ? `<button class="btn btn-xs btn-outline-danger btn-sm py-0" onclick="cancelQueueItem(${item.queue_id})"><i class="bi bi-x-circle me-1"></i>Cancel</button>`
+                : `<span class="text-muted">-</span>`;
+
+            const tr = document.createElement("tr");
+            tr.className = rowClass;
+            tr.innerHTML = `
+                <td>${posBadge}</td>
+                <td><strong class="font-monospace ${isEmerg ? 'text-danger' : 'text-primary'}">${item.booking_reference}</strong></td>
+                <td>
+                    <div class="fw-bold text-dark">${item.vehicle_number}</div>
+                    <div class="text-muted small">${item.model_name} &bull; <span class="badge bg-light text-dark border">${item.charging_type}</span></div>
+                </td>
+                <td>
+                    <strong>${item.station_name}</strong>
+                    <div class="text-muted small">${item.station_location}</div>
+                </td>
+                <td>${priorityBadge}</td>
+                <td class="text-muted font-monospace">${item.joined_at}</td>
+                <td><span class="badge status-occupied">WAITING</span></td>
+                <td>${cancelBtn}</td>
+            `;
+            queueTbody.appendChild(tr);
+        });
+
+    } catch (err) {
+        queueTbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">Error loading queue: ${err.message}</td></tr>`;
+    }
+}
+
+// Cancel queue entry handler
+async function cancelQueueItem(queueId) {
+    if (!confirm(`Are you sure you want to cancel queue entry #${queueId}?`)) return;
+
+    try {
+        const res = await ApiService.cancelQueueEntry(queueId);
+        queueAlert.className = "alert alert-success py-2 small d-block";
+        queueAlert.textContent = res.message;
+        setTimeout(() => queueAlert.className = "alert d-none", 4000);
+        loadQueue();
+    } catch (err) {
+        alert(err.message || "Failed to cancel request.");
+    }
+}
+
+// Join Queue Form Submission
+document.getElementById("join-queue-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-submit-queue");
+    btn.disabled = true;
+
+    try {
+        const res = await ApiService.enqueueRequest({
+            vehicle_id: document.getElementById("queue-vehicle-select").value,
+            station_id: document.getElementById("queue-station-select").value,
+            energy_demanded_kwh: document.getElementById("queue-energy-input").value
+        });
+
+        const modal = bootstrap.Modal.getInstance(document.getElementById("joinQueueModal"));
+        modal.hide();
+
+        queueAlert.className = "alert alert-success py-2 small d-block";
+        queueAlert.textContent = res.message;
+        setTimeout(() => queueAlert.className = "alert d-none", 5000);
+
+        loadQueue();
+    } catch (err) {
+        alert(err.message || "Failed to join queue.");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// Admin Process Next Dispatcher
+document.getElementById("btn-process-next")?.addEventListener("click", async () => {
+    const sId = filterStation.value === "ALL" ? null : filterStation.value;
+
+    try {
+        const res = await ApiService.processNextQueue(sId);
+        queueAlert.className = "alert alert-info py-2 small d-block";
+        queueAlert.textContent = res.message;
+        setTimeout(() => queueAlert.className = "alert d-none", 5000);
+        loadQueue();
+    } catch (err) {
+        alert(err.message || "Failed to process next queue request.");
+    }
+});
+
+filterStation.addEventListener("change", loadQueue);
+
+document.addEventListener("DOMContentLoaded", async () => {
+    await loadStationsData();
+    await loadUserVehicles();
+    await loadQueue();
+});
+</script>
+{% endblock %}

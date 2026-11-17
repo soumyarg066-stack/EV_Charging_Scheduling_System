@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+
+{% block title %}EV Driver Dashboard - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Driver Portal & Vehicle Overview{% endblock %}
+
+{% block content %}
+<!-- Welcome Banner -->
+<div class="card card-custom bg-primary text-white mb-4 border-0 shadow-sm" style="background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%);">
+    <div class="card-body p-4 d-flex flex-wrap align-items-center justify-content-between">
+        <div>
+            <h4 class="fw-bold mb-1">
+                <i class="bi bi-ev-front me-2"></i>Welcome, <span id="dash-user-name">{{ session.get('user_name', 'EV Driver') }}</span>
+            </h4>
+            <p class="mb-0 text-white-50">Manage your electric vehicles, check live battery levels, and schedule intelligent charging slots.</p>
+        </div>
+        <div class="mt-3 mt-md-0 d-flex gap-2">
+            <a href="/book" class="btn btn-light fw-semibold text-primary"><i class="bi bi-calendar2-plus me-1"></i>Book Charging Slot</a>
+            <a href="/vehicles/register" class="btn btn-outline-light"><i class="bi bi-plus-circle me-1"></i>Add EV</a>
+        </div>
+    </div>
+</div>
+
+<!-- 1. Stats Counter Row -->
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card d-flex align-items-center justify-content-between">
+            <div>
+                <span class="text-muted small fw-semibold">REGISTERED EVS</span>
+                <h3 class="fw-bold my-1 text-primary" id="kpi-veh-count">0</h3>
+                <span class="badge bg-primary-subtle text-primary small">My Fleet</span>
+            </div>
+            <div class="stat-icon bg-primary-subtle text-primary">
+                <i class="bi bi-car-front-fill"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card d-flex align-items-center justify-content-between">
+            <div>
+                <span class="text-muted small fw-semibold">ACTIVE SESSIONS</span>
+                <h3 class="fw-bold my-1 text-success" id="kpi-active-count">0</h3>
+                <span class="badge bg-success-subtle text-success small">Confirmed / Charging</span>
+            </div>
+            <div class="stat-icon bg-success-subtle text-success">
+                <i class="bi bi-lightning-charge-fill"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card d-flex align-items-center justify-content-between">
+            <div>
+                <span class="text-muted small fw-semibold">SESSIONS COMPLETED</span>
+                <h3 class="fw-bold my-1 text-dark" id="kpi-completed-count">0</h3>
+                <span class="badge bg-secondary-subtle text-dark small">Total History</span>
+            </div>
+            <div class="stat-icon bg-secondary-subtle text-dark">
+                <i class="bi bi-check-all"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card d-flex align-items-center justify-content-between">
+            <div>
+                <span class="text-muted small fw-semibold">TOTAL ENERGY CONSUMED</span>
+                <h3 class="fw-bold my-1 text-info text-dark" id="kpi-kwh-count">0.0</h3>
+                <span class="badge bg-info-subtle text-dark small">kWh Delivered</span>
+            </div>
+            <div class="stat-icon bg-info-subtle text-dark">
+                <i class="bi bi-speedometer2"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <!-- 2. Dynamic Registered Vehicles Card -->
+    <div class="col-lg-6">
+        <div class="card card-custom h-100 shadow-sm">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+                <span class="fw-bold small"><i class="bi bi-car-front-fill text-primary me-2"></i>My Registered Electric Vehicles</span>
+                <a href="/vehicles/register" class="btn btn-xs btn-outline-primary btn-sm py-0"><i class="bi bi-plus-lg me-1"></i>Add EV</a>
+            </div>
+            <div class="card-body" id="vehicles-container">
+                <div class="text-center py-4 text-muted small"><div class="spinner-border spinner-border-sm text-primary me-1"></div> Loading your EV fleet...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. Active Booking & Queue Status -->
+    <div class="col-lg-6">
+        <div class="card card-custom h-100 shadow-sm">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+                <span class="fw-bold small"><i class="bi bi-clock-history text-success me-2"></i>Active Charging Appointment &amp; Queue Status</span>
+                <a href="/bookings/history" class="btn btn-xs btn-outline-secondary btn-sm py-0">View All</a>
+            </div>
+            <div class="card-body" id="active-session-container">
+                <div class="text-center py-4 text-muted small"><div class="spinner-border spinner-border-sm text-primary me-1"></div> Checking active reservations...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 4. Nearby Charging Stations Quick Directory -->
+<div class="card card-custom mb-4 shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-geo-alt-fill text-primary me-2"></i>Charging Station Network Availability</h6>
+            <small class="text-muted">Live port counts and grid capacity status across Bangalore</small>
+        </div>
+        <a href="/stations" class="btn btn-sm btn-outline-primary">View Full Station List</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase">
+                <tr>
+                    <th>Station Name</th>
+                    <th>Location</th>
+                    <th>Open Ports</th>
+                    <th>Grid Power Capacity</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="dash-stations-tbody">
+                <tr>
+                    <td colspan="6" class="text-center py-3 text-muted">Loading network hubs...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function refreshUserDashboard() {
+    try {
+        const res = await ApiService.getUserDashboard();
+        const data = res.data || {};
+        const vehicles = data.vehicles || [];
+        const activeBookings = data.active_bookings || [];
+        const currentQueue = data.current_queue;
+        const history = data.history_summary || {};
+        const stations = data.stations_overview || [];
+
+        // 1. KPIs
+        document.getElementById("kpi-veh-count").textContent =
+            vehicles.filter(vehicle => vehicle.is_active).length;
+        document.getElementById("kpi-active-count").textContent = activeBookings.length + (currentQueue ? 1 : 0);
+        document.getElementById("kpi-completed-count").textContent = history.total_completed_sessions || 0;
+        document.getElementById("kpi-kwh-count").textContent = history.total_energy_kwh ? history.total_energy_kwh.toFixed(1) : "0.0";
+
+        // 2. Render Vehicles Fleet
+        const vehContainer = document.getElementById("vehicles-container");
+        if (vehicles.length === 0) {
+            vehContainer.innerHTML = `
+                <div class="text-center py-5 text-muted">
+                    <i class="bi bi-car-front fs-1 d-block mb-2 text-muted"></i>
+                    <strong>No Vehicles Registered Yet</strong>
+                    <div class="small mb-3">Add your first EV to schedule charging appointments.</div>
+                    <a href="/vehicles/register" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg me-1"></i>Register Your EV</a>
+                </div>`;
+        } else {
+            let vHtml = `<div class="d-flex flex-column gap-3">`;
+            vehicles.forEach(v => {
+                const isEmerg = v.is_emergency;
+                const isActive = v.is_active;
+                const battPct = v.current_battery_percentage || 0;
+                const battColor = battPct < 20 ? "bg-danger" : (battPct < 50 ? "bg-warning" : "bg-success");
+
+                vHtml += `
+                    <div class="p-3 border rounded ${isActive ? (isEmerg ? 'border-danger-subtle bg-danger-subtle' : 'bg-light') : 'bg-secondary-subtle'}">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <div>
+                                <strong class="text-dark">${v.model_name}</strong>
+                                <span class="badge bg-dark ms-1">${v.vehicle_number}</span>
+                                ${isEmerg ? '<span class="badge bg-danger ms-1"><i class="bi bi-star-fill me-1"></i>EMERGENCY FLEET</span>' : ''}
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge ${isActive ? 'bg-success' : 'bg-secondary'}">${isActive ? 'ACTIVE' : 'INACTIVE'}</span>
+                                <span class="badge bg-light text-dark border">${v.charging_type}</span>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between small text-muted mb-1">
+                            <span>Battery Status</span>
+                            <span><strong>${battPct}%</strong> (${v.battery_capacity_kwh} kWh Pack)</span>
+                        </div>
+                        <div class="progress" style="height: 8px;">
+                            <div class="progress-bar ${battColor}" role="progressbar" style="width: ${battPct}%;"></div>
+                        </div>
+                        <div class="text-end mt-2">
+                            <button class="btn btn-sm ${isActive ? 'btn-outline-danger' : 'btn-outline-success'}"
+                                onclick="setVehicleActive(${v.id}, ${!isActive})">
+                                ${isActive ? 'Deactivate Vehicle' : 'Reactivate Vehicle'}
+                            </button>
+                        </div>
+                    </div>`;
+            });
+            vHtml += `</div>`;
+            vehContainer.innerHTML = vHtml;
+        }
+
+        // 3. Render Active Appointment / Queue Status
+        const activeContainer = document.getElementById("active-session-container");
+        if (activeBookings.length > 0) {
+            const b = activeBookings[0];
+            const isCharging = b.status === "CHARGING";
+            const statusClass = isCharging ? "status-occupied" : "status-available";
+
+            activeContainer.innerHTML = `
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <span class="badge ${statusClass} px-2 py-1"><i class="bi bi-lightning-charge-fill me-1"></i>${b.status}</span>
+                    <strong class="font-monospace text-primary">${b.booking_reference}</strong>
+                </div>
+                <div class="row g-2 mb-3 small">
+                    <div class="col-sm-6">
+                        <div class="p-2 border rounded bg-light">
+                            <span class="text-muted d-block">Station &amp; Port</span>
+                            <strong>${b.station_name}</strong>
+                            <div class="text-primary font-monospace">${b.charger_identifier || 'Awaiting Port'} (${b.power_rating_kw || 0} kW)</div>
+                        </div>
+                    </div>
+                    <div class="col-sm-6">
+                        <div class="p-2 border rounded bg-light">
+                            <span class="text-muted d-block">Scheduled Slot</span>
+                            <strong>${b.booking_date}</strong>
+                            <div class="text-dark font-monospace">${b.start_time} - ${b.end_time}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-flex justify-content-end gap-2 border-top pt-2">
+                    ${b.status === 'CONFIRMED' ? `<button class="btn btn-sm btn-primary py-1" onclick="startChargingSession(${b.id})"><i class="bi bi-play-circle me-1"></i>Plug In EV</button>` : ''}
+                    ${b.status === 'CHARGING' ? `<button class="btn btn-sm btn-success py-1" onclick="completeChargingSession(${b.id})"><i class="bi bi-check-circle me-1"></i>Complete Charging</button>` : ''}
+                    <a href="/bookings/history" class="btn btn-sm btn-outline-secondary py-1">View Details</a>
+                </div>
+            `;
+        } else if (currentQueue) {
+            activeContainer.innerHTML = `
+                <div class="alert alert-warning py-3 mb-0">
+                    <div class="d-flex align-items-center mb-2">
+                        <span class="badge bg-warning text-dark p-2 me-2"><i class="bi bi-hourglass-split"></i></span>
+                        <div>
+                            <strong class="d-block">In FIFO Waiting Queue</strong>
+                            <small class="text-muted">Waiting for port at ${currentQueue.station_name}</small>
+                        </div>
+                    </div>
+                    <div class="p-2 bg-white rounded border d-flex justify-content-between align-items-center small mt-2">
+                        <span>Your Queue Position:</span>
+                        <strong class="fs-5 text-warning">#${currentQueue.queue_position}</strong>
+                    </div>
+                    <div class="mt-2 text-end">
+                        <a href="/queue" class="btn btn-sm btn-outline-warning text-dark py-0">View Live Queue</a>
+                    </div>
+                </div>
+            `;
+        } else {
+            activeContainer.innerHTML = `
+                <div class="text-center py-5 text-muted">
+                    <i class="bi bi-calendar-check fs-1 d-block mb-2 text-muted"></i>
+                    <strong>No Active Bookings</strong>
+                    <div class="small mb-3">You do not have any charging sessions in progress.</div>
+                    <a href="/book" class="btn btn-sm btn-primary"><i class="bi bi-calendar2-plus me-1"></i>Schedule Slot</a>
+                </div>
+            `;
+        }
+
+        // 4. Render Station Network Directory
+        const stTbody = document.getElementById("dash-stations-tbody");
+        stTbody.innerHTML = "";
+        stations.forEach(s => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td><strong>${s.station_name}</strong></td>
+                <td>${s.location}</td>
+                <td><span class="badge bg-success-subtle text-success border border-success-subtle">${s.available_chargers} / ${s.total_chargers} Ports Free</span></td>
+                <td class="font-monospace">${s.current_load_kw.toFixed(1)} / ${s.max_grid_capacity_kw.toFixed(1)} kW</td>
+                <td><span class="badge status-available">ACTIVE</span></td>
+                <td><a href="/book?station_id=${s.id}" class="btn btn-sm btn-primary py-0">Book Slot</a></td>
+            `;
+            stTbody.appendChild(tr);
+        });
+
+    } catch (err) {
+        console.error("Failed to refresh user dashboard:", err);
+    }
+}
+
+async function setVehicleActive(vehicleId, isActive) {
+    if (!isActive && !confirm("Deactivate this vehicle? Its booking history will be retained.")) return;
+
+    try {
+        await ApiService.setVehicleActive(vehicleId, isActive);
+        await refreshUserDashboard();
+    } catch (err) {
+        alert(err.message || "Failed to update vehicle status.");
+    }
+}
+
+async function startChargingSession(bookingId) {
+    try {
+        await ApiService.updateBookingStatus(bookingId, "CHARGING");
+        refreshUserDashboard();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+async function completeChargingSession(bookingId) {
+    try {
+        await ApiService.updateBookingStatus(bookingId, "COMPLETED");
+        refreshUserDashboard();
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    refreshUserDashboard();
+    setInterval(refreshUserDashboard, 8000);
+});
+</script>
+{% endblock %}

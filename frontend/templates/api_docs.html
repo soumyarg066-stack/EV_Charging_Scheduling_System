@@ -1,0 +1,372 @@
+{% extends "base.html" %}
+
+{% block title %}REST API Documentation - EV Charging Scheduling System{% endblock %}
+{% block page_title %}REST API Specification & Interactive Explorer (Phase 13){% endblock %}
+
+{% block content %}
+<!-- API Hero Overview -->
+<div class="card card-custom p-4 mb-4 shadow-sm border-start border-4 border-primary bg-light">
+    <div class="d-flex flex-wrap align-items-center justify-content-between">
+        <div>
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <span class="badge bg-primary px-2 py-1">REST API v1.0.0</span>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">OpenAPI 3.0 Compatible</span>
+                <span class="badge bg-secondary-subtle text-dark border">4 GB RAM Optimized</span>
+            </div>
+            <h5 class="fw-bold mb-1 text-dark">EV Charging Scheduling System Unified RESTful API Matrix</h5>
+            <p class="text-muted small mb-0">Complete endpoint contracts unifying all 4 engineering engines: Greedy Allocation (DSA), Concurrency Locks (DBMS), Priority Queue (OS), and Monitoring &amp; Auto-Recovery.</p>
+        </div>
+        <div class="mt-3 mt-md-0 d-flex gap-2">
+            <a href="/api/openapi.json" target="_blank" class="btn btn-sm btn-outline-primary">
+                <i class="bi bi-filetype-json me-1"></i>OpenAPI 3.0 JSON
+            </a>
+            <a href="/api/openapi.yaml" target="_blank" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-filetype-yml me-1"></i>OpenAPI YAML
+            </a>
+            <a href="/api/health" target="_blank" class="btn btn-sm btn-outline-success">
+                <i class="bi bi-activity me-1"></i>Health Check
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Category Filter Pills -->
+<div class="d-flex flex-wrap gap-2 mb-4" id="api-filter-container">
+    <button class="btn btn-sm btn-dark active filter-btn" data-filter="all">All API Paths (40+)</button>
+    <button class="btn btn-sm btn-outline-primary filter-btn" data-filter="engine-1">Engine 1: DSA Greedy Allocation</button>
+    <button class="btn btn-sm btn-outline-success filter-btn" data-filter="engine-2">Engine 2: DBMS Integrity &amp; Bookings</button>
+    <button class="btn btn-sm btn-outline-warning text-dark filter-btn" data-filter="engine-3">Engine 3: OS Priority Queue</button>
+    <button class="btn btn-sm btn-outline-danger filter-btn" data-filter="engine-4">Engine 4: Conflict &amp; Recovery</button>
+    <button class="btn btn-sm btn-outline-secondary filter-btn" data-filter="auth">Auth &amp; Users</button>
+    <button class="btn btn-sm btn-outline-info text-dark filter-btn" data-filter="infrastructure">Stations &amp; Chargers</button>
+</div>
+
+<!-- API Endpoints Accordion -->
+<div class="accordion mb-5" id="apiAccordion">
+
+    <!-- ============================================================ -->
+    <!-- ENGINE 1: DSA GREEDY CHARGER ALLOCATION -->
+    <!-- ============================================================ -->
+    <div class="accordion-item api-card" data-category="engine-1">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-schedule-post">
+                <span class="badge bg-success me-2 px-2">POST</span>
+                <span class="font-monospace fw-bold me-3">/schedule</span>
+                <span class="text-muted small">Create a booking and allocate a compatible charger</span>
+            </button>
+        </h2>
+        <div id="ep-schedule-post" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p><strong>Scheduling:</strong> Uses the registered vehicle's priority and connector, selects a feasible charger with the existing greedy engine, checks the grid and booking overlap, and saves the booking in MySQL.</p>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <h6 class="fw-bold small text-uppercase">Request Body (JSON)</h6>
+                        <pre class="bg-dark text-light p-2 rounded small"><code>{
+  "vehicle_id": 3,
+  "station_id": 3,
+  "booking_date": "2027-11-07",
+  "start_time": "14:00",
+  "end_time": "15:00",
+  "battery_percentage": 45,
+  "charging_type": "Type2_AC"
+}</code></pre>
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="fw-bold small text-uppercase">Response (201 Created)</h6>
+                        <pre class="bg-dark text-success p-2 rounded small"><code>{
+  "status": "success",
+  "message": "Charging schedule created successfully.",
+  "booking": {
+    "id": 123,
+    "booking_reference": "BK-20271107-ABC123",
+    "vehicle_id": 3,
+    "station_id": 3,
+    "charger_id": 8,
+    "charger_identifier": "WTC-AC-01",
+    "priority": "REGULAR",
+    "status": "CONFIRMED"
+  }
+}</code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item api-card" data-category="engine-1">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-queue-schedule-post">
+                <span class="badge bg-success me-2 px-2">POST</span>
+                <span class="font-monospace fw-bold me-3">/api/schedule</span>
+                <span class="text-muted small">Dispatch the next priority-ordered waiting-queue request</span>
+            </button>
+        </h2>
+        <div id="ep-queue-schedule-post" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p>This existing endpoint is distinct from <code>POST /schedule</code>. It processes an already queued request, then applies greedy charger allocation.</p>
+                <pre class="bg-dark text-light p-2 rounded small"><code>{"station_id": 3}</code></pre>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item api-card" data-category="engine-1">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-feasible-get">
+                <span class="badge bg-primary me-2 px-2">GET</span>
+                <span class="font-monospace fw-bold me-3">/api/allocation/available-chargers</span>
+                <span class="text-muted small">Find feasible chargers and compute greedy slack scores for UI previews</span>
+            </button>
+        </h2>
+        <div id="ep-feasible-get" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p><strong>Query Parameters:</strong> <code>station_id</code> (required), <code>vehicle_id</code> (optional), <code>charging_type</code> (optional).</p>
+                <pre class="bg-dark text-success p-2 rounded small"><code>{
+  "status": "success",
+  "count": 2,
+  "feasible_chargers": [
+    {"charger_identifier": "CGH-CCS-01", "power_rating_kw": 60.0, "greedy_score": 0.0, "unused_capacity_kw": 0.0},
+    {"charger_identifier": "CGH-CCS-02", "power_rating_kw": 60.0, "greedy_score": 0.0, "unused_capacity_kw": 0.0}
+  ]
+}</code></pre>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- ENGINE 2: DBMS DATA INTEGRITY & DOUBLE BOOKING PREVENTION -->
+    <!-- ============================================================ -->
+    <div class="accordion-item api-card" data-category="engine-2">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-booking-post">
+                <span class="badge bg-success me-2 px-2">POST</span>
+                <span class="font-monospace fw-bold me-3">/api/bookings</span>
+                <span class="text-muted small">Create charging appointment with ACID transaction &amp; double-booking prevention</span>
+            </button>
+        </h2>
+        <div id="ep-booking-post" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p><strong>Engine 2 (DBMS):</strong> Locks target charger row using <code>FOR UPDATE</code>. Returns <strong>HTTP 409 Conflict</strong> if time slot collides with an existing confirmed booking.</p>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <h6 class="fw-bold small text-uppercase">Request Body (JSON)</h6>
+                        <pre class="bg-dark text-light p-2 rounded small"><code>{
+  "vehicle_id": 1,
+  "station_id": 1,
+  "charger_id": 1,
+  "booking_date": "2026-11-08",
+  "start_time": "14:00",
+  "end_time": "15:00",
+  "energy_demanded_kwh": 30.0
+}</code></pre>
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="fw-bold small text-uppercase">Conflict Error (409 Conflict)</h6>
+                        <pre class="bg-dark text-danger p-2 rounded small"><code>{
+  "status": "conflict",
+  "message": "Double booking collision detected on charger CGH-CCS-01! Requested slot overlaps with BK-20261108-01 (14:00-15:00).",
+  "conflict_details": {
+    "conflicting_reference": "BK-20261108-01",
+    "conflicting_slot": "14:00-15:00"
+  }
+}</code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item api-card" data-category="engine-2">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-booking-status-put">
+                <span class="badge bg-warning text-dark me-2 px-2">PUT</span>
+                <span class="font-monospace fw-bold me-3">/api/bookings/{id}/status</span>
+                <span class="text-muted small">Update booking lifecycle status (CHARGING, COMPLETED, CANCELLED)</span>
+            </button>
+        </h2>
+        <div id="ep-booking-status-put" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p>Transitions booking state machine. Automatically adjusts charger status and station grid load.</p>
+                <pre class="bg-dark text-light p-2 rounded small"><code>{"status": "CHARGING"}  // or "COMPLETED", "CANCELLED"</code></pre>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- ENGINE 3: OS CONCURRENCY & PRIORITY QUEUE -->
+    <!-- ============================================================ -->
+    <div class="accordion-item api-card" data-category="engine-3">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-queue-post">
+                <span class="badge bg-success me-2 px-2">POST</span>
+                <span class="font-monospace fw-bold me-3">/api/queue</span>
+                <span class="text-muted small">Enqueue request into FIFO Waiting Queue with Emergency Priority Preemption</span>
+            </button>
+        </h2>
+        <div id="ep-queue-post" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p><strong>Engine 3 (OS):</strong> Places EV into queue. Emergency vehicles (Level 3) preempt regular vehicles (Level 1) and jump to Position #1.</p>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <h6 class="fw-bold small text-uppercase">Request Body (JSON)</h6>
+                        <pre class="bg-dark text-light p-2 rounded small"><code>{
+  "vehicle_id": 2,
+  "station_id": 1,
+  "energy_demanded_kwh": 35.0
+}</code></pre>
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="fw-bold small text-uppercase">Response (201 Created)</h6>
+                        <pre class="bg-dark text-success p-2 rounded small"><code>{
+  "status": "success",
+  "queue_entry": {
+    "queue_position": 1,
+    "priority_level": 3,
+    "priority_label": "EMERGENCY",
+    "vehicle_number": "KA-01-AMB-9999"
+  }
+}</code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item api-card" data-category="engine-3">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-queue-get">
+                <span class="badge bg-primary me-2 px-2">GET</span>
+                <span class="font-monospace fw-bold me-3">/api/queue</span>
+                <span class="text-muted small">Get sorted waiting queue (Priority DESC, joined_at ASC)</span>
+            </button>
+        </h2>
+        <div id="ep-queue-get" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p>Returns waiting queue entries sorted by priority level first, then FIFO timestamp order.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- ENGINE 4: CONFLICT DETECTION & LIVE MONITORING -->
+    <!-- ============================================================ -->
+    <div class="accordion-item api-card" data-category="engine-4">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-conflicts-get">
+                <span class="badge bg-primary me-2 px-2">GET</span>
+                <span class="font-monospace fw-bold me-3">/conflicts</span>
+                <span class="badge bg-secondary-subtle text-dark border me-3">GET /api/conflicts</span>
+                <span class="text-muted small">Comprehensive system diagnostic scan (hardware faults, grid overload, schedule collisions)</span>
+            </button>
+        </h2>
+        <div id="ep-conflicts-get" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p><strong>Engine 4 (Monitoring):</strong> Returns active anomalies. Dual-purpose: renders HTML if visited by browser, returns JSON if requested with <code>Accept: application/json</code>.</p>
+                <pre class="bg-dark text-success p-2 rounded small"><code>{
+  "status": "success",
+  "data": {
+    "system_status": "NOMINAL",
+    "summary": {
+      "total_conflicts": 0,
+      "faulty_chargers_count": 0,
+      "grid_overloads_count": 0
+    },
+    "conflicts": []
+  }
+}</code></pre>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item api-card" data-category="engine-4">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-recovery-post">
+                <span class="badge bg-success me-2 px-2">POST</span>
+                <span class="font-monospace fw-bold me-3">/api/recovery/run</span>
+                <span class="text-muted small">Execute autonomous recovery pipeline (In-Station Reallocation or Prioritized Queue Bump)</span>
+            </button>
+        </h2>
+        <div id="ep-recovery-post" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <p><strong>Engine 4 (Auto-Recovery):</strong> Reallocates stranded bookings to matching alternative ports or queues with elevated priority.</p>
+                <pre class="bg-dark text-success p-2 rounded small"><code>{
+  "status": "success",
+  "reallocated_count": 1,
+  "requeued_count": 0,
+  "details": [
+    {"booking_reference": "BK-20261108-01", "strategy": "REALLOCATED", "new_charger": "CGH-CCS-02"}
+  ]
+}</code></pre>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- AUTHENTICATION & SESSIONS -->
+    <!-- ============================================================ -->
+    <div class="accordion-item api-card" data-category="auth">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-auth-post">
+                <span class="badge bg-success me-2 px-2">POST</span>
+                <span class="font-monospace fw-bold me-3">/api/auth/login</span>
+                <span class="text-muted small">User authentication using Werkzeug scrypt hashing</span>
+            </button>
+        </h2>
+        <div id="ep-auth-post" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <pre class="bg-dark text-light p-2 rounded small"><code>{"email": "driver@example.com", "password": "Driver@123"}</code></pre>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- INFRASTRUCTURE -->
+    <!-- ============================================================ -->
+    <div class="accordion-item api-card" data-category="infrastructure">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#ep-stations-get">
+                <span class="badge bg-primary me-2 px-2">GET</span>
+                <span class="font-monospace fw-bold me-3">/api/stations</span>
+                <span class="text-muted small">List all charging station hubs with live grid power metrics</span>
+            </button>
+        </h2>
+        <div id="ep-stations-get" class="accordion-collapse collapse" data-bs-parent="#apiAccordion">
+            <div class="accordion-body small bg-light">
+                <pre class="bg-dark text-success p-2 rounded small"><code>{
+  "status": "success",
+  "count": 2,
+  "stations": [
+    {"id": 1, "station_name": "Central GreenVolt Hub", "max_grid_capacity_kw": 160.0, "current_load_kw": 0.0}
+  ]
+}</code></pre>
+            </div>
+        </div>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Filter accordion cards by category
+document.querySelectorAll(".filter-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach(b => {
+            b.classList.remove("btn-dark", "active");
+            if (!b.classList.contains("btn-outline-" + b.getAttribute("data-filter"))) {
+                // Keep styling
+            }
+        });
+        btn.classList.add("btn-dark", "active");
+
+        const filter = btn.getAttribute("data-filter");
+        document.querySelectorAll(".api-card").forEach(card => {
+            if (filter === "all" || card.getAttribute("data-category") === filter) {
+                card.style.display = "block";
+            } else {
+                card.style.display = "none";
+            }
+        });
+    });
+});
+</script>
+{% endblock %}

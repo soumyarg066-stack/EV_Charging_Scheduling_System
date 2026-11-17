@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+
+{% block title %}Register Vehicle - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Electric Vehicle Registration{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center my-3">
+    <div class="col-lg-8">
+        <div class="card card-custom shadow-sm">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <div>
+                    <h5 class="fw-bold mb-0"><i class="bi bi-car-front text-primary me-2"></i>Add Electric Vehicle</h5>
+                    <small class="text-muted">Register vehicle specifications directly to your driver profile</small>
+                </div>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Engine 1 (DSA Compatible)</span>
+            </div>
+            <div class="card-body p-4">
+                <!-- Live Feedback Alert Container -->
+                <div id="veh-alert" class="alert d-none py-2 small" role="alert"></div>
+
+                <form id="vehicle-form">
+                    <div class="row g-3">
+                        <!-- Vehicle Registration Plate -->
+                        <div class="col-md-6">
+                            <label for="veh-number" class="form-label fw-semibold small">Vehicle Plate Number</label>
+                            <input type="text" class="form-control text-uppercase" id="veh-number" placeholder="e.g. KA-05-EV-7890" required>
+                            <div class="form-text small">Unique government registration identifier.</div>
+                        </div>
+
+                        <!-- Vehicle Make / Model -->
+                        <div class="col-md-6">
+                            <label for="veh-model" class="form-label fw-semibold small">Vehicle Model & Make</label>
+                            <input type="text" class="form-control" id="veh-model" placeholder="e.g. Hyundai Ioniq 5" required>
+                        </div>
+
+                        <!-- Battery Capacity (kWh) -->
+                        <div class="col-md-6">
+                            <label for="veh-capacity" class="form-label fw-semibold small">Battery Pack Capacity (kWh)</label>
+                            <div class="input-group">
+                                <input type="number" step="0.1" min="5" max="250" class="form-control" id="veh-capacity" placeholder="e.g. 58.0" value="40.0" required>
+                                <span class="input-group-text">kWh</span>
+                            </div>
+                        </div>
+
+                        <!-- Current Battery Percentage -->
+                        <div class="col-md-6">
+                            <label for="veh-battery" class="form-label fw-semibold small">Current Battery State of Charge (%)</label>
+                            <div class="input-group">
+                                <input type="number" min="0" max="100" class="form-control" id="veh-battery" placeholder="e.g. 45" value="50" required>
+                                <span class="input-group-text">%</span>
+                            </div>
+                        </div>
+
+                        <!-- Connector / Charging Type Standard -->
+                        <div class="col-md-6">
+                            <label for="veh-type" class="form-label fw-semibold small">Charging Connector Standard</label>
+                            <select class="form-select" id="veh-type" required>
+                                <option value="CCS2_DC" selected>CCS2 (Combined Charging System - DC Fast)</option>
+                                <option value="Type2_AC">Type 2 (Mennekes - AC Medium/Slow)</option>
+                                <option value="CHAdeMO_DC">CHAdeMO (Japanese DC Fast Standard)</option>
+                                <option value="GB_T">GB/T Standard</option>
+                            </select>
+                            <div class="form-text small">Algorithm guarantees allocation of matching charger guns only.</div>
+                        </div>
+
+                        <!-- Emergency EV Preemption Toggle -->
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Emergency Service Classification</label>
+                            <div class="p-3 border rounded bg-light">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="veh-emergency">
+                                    <label class="form-check-label fw-semibold text-danger small" for="veh-emergency">
+                                        <i class="bi bi-hospital me-1"></i>Emergency Vehicle (Ambulance / Police / Fire)
+                                    </label>
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    Activates <strong>Engine 3 priority preemption</strong> in waiting queues.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                        <a href="/user/dashboard" class="btn btn-outline-secondary">Cancel</a>
+                        <button type="submit" class="btn btn-primary fw-semibold px-4" id="veh-submit-btn">
+                            <i class="bi bi-check-lg me-1"></i> Save Vehicle
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const vehForm = document.getElementById("vehicle-form");
+const vehAlert = document.getElementById("veh-alert");
+const submitBtn = document.getElementById("veh-submit-btn");
+
+vehForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    vehAlert.className = "alert d-none";
+
+    const vehicle_number = document.getElementById("veh-number").value.trim().toUpperCase();
+    const model_name = document.getElementById("veh-model").value.trim();
+    const battery_capacity_kwh = document.getElementById("veh-capacity").value;
+    const current_battery_percentage = document.getElementById("veh-battery").value;
+    const charging_type = document.getElementById("veh-type").value;
+    const is_emergency = document.getElementById("veh-emergency").checked;
+
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Saving to MySQL...`;
+
+    try {
+        const result = await ApiService.registerVehicle({
+            vehicle_number,
+            model_name,
+            battery_capacity_kwh,
+            current_battery_percentage,
+            charging_type,
+            is_emergency
+        });
+
+        vehAlert.className = "alert alert-success py-2 small d-block";
+        vehAlert.textContent = `${result.message} Redirecting to your dashboard...`;
+
+        setTimeout(() => {
+            window.location.href = "/user/dashboard";
+        }, 800);
+    } catch (err) {
+        vehAlert.className = "alert alert-danger py-2 small d-block";
+        vehAlert.textContent = err.message || "Failed to register vehicle.";
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `<i class="bi bi-check-lg me-1"></i> Save Vehicle`;
+    }
+});
+</script>
+{% endblock %}

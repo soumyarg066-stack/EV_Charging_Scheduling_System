@@ -1,0 +1,490 @@
+{% extends "base.html" %}
+
+{% block title %}Book Charging Slot - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Schedule Charging Appointment (Engine 1 DSA & Engine 2 DBMS){% endblock %}
+
+{% block content %}
+<div class="row justify-content-center my-3">
+    <div class="col-lg-10">
+        <div class="card card-custom shadow-sm">
+            <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center">
+                <div>
+                    <h5 class="fw-bold mb-0"><i class="bi bi-calendar-check text-primary me-2"></i>EV Slot Scheduling & Reservation</h5>
+                    <small class="text-muted">Optimized greedy matching (DSA) & strict double-booking prevention (DBMS)</small>
+                </div>
+                <div class="d-flex gap-2 mt-2 mt-sm-0">
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Engine 1 (DSA)</span>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">Engine 2 (DBMS)</span>
+                </div>
+            </div>
+
+            <div class="card-body p-4">
+                <!-- Dual Engine Info Alert -->
+                <div class="row g-2 mb-4">
+                    <div class="col-md-6">
+                        <div class="p-2 border rounded bg-light small">
+                            <i class="bi bi-cpu text-primary me-1"></i><strong>Greedy Allocation (DSA)</strong>: Assigns optimal charger minimizing slack $(P_{\text{charger}} - P_{\text{target}})$.
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="p-2 border rounded bg-light small">
+                            <i class="bi bi-shield-check text-success me-1"></i><strong>Double Booking Prevention (DBMS)</strong>: Row locks via <code>FOR UPDATE</code> detect time-slot overlaps $[S_{\text{new}}, E_{\text{new}}] \cap [S_{\text{old}}, E_{\text{old}}]$.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Scheduling Mode Selector -->
+                <div class="mb-4">
+                    <label class="form-label fw-bold small text-uppercase text-secondary">Choose Scheduling Mode</label>
+                    <div class="btn-group w-100" role="group">
+                        <input type="radio" class="btn-check" name="scheduling-mode" id="mode-greedy" value="greedy" checked autocomplete="off">
+                        <label class="btn btn-outline-primary" for="mode-greedy">
+                            <i class="bi bi-lightning-charge me-1"></i> Mode A: Greedy Auto-Allocation (DSA)
+                        </label>
+
+                        <input type="radio" class="btn-check" name="scheduling-mode" id="mode-direct" value="direct" autocomplete="off">
+                        <label class="btn btn-outline-success" for="mode-direct">
+                            <i class="bi bi-calendar-event me-1"></i> Mode B: Specific Port Reservation (DBMS)
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Feedback Alert Container -->
+                <div id="booking-alert" class="alert d-none py-3 small" role="alert"></div>
+
+                <form id="booking-form">
+                    <div class="row g-3">
+                        <!-- Vehicle Selection -->
+                        <div class="col-md-6">
+                            <label for="book-vehicle" class="form-label fw-semibold small">Select Registered EV</label>
+                            <select class="form-select" id="book-vehicle" required>
+                                <option value="">Loading vehicles...</option>
+                            </select>
+                            <div class="form-text small">Connector type is auto-matched with compatible chargers.</div>
+                        </div>
+
+                        <!-- Target Station -->
+                        <div class="col-md-6">
+                            <label for="book-station" class="form-label fw-semibold small">Charging Station Hub</label>
+                            <select class="form-select" id="book-station" required>
+                                <option value="">Loading stations...</option>
+                            </select>
+                        </div>
+
+                        <!-- Charger Selection (Active in Direct Mode) -->
+                        <div class="col-md-6" id="direct-charger-wrapper" style="display: none;">
+                            <label for="book-charger" class="form-label fw-semibold small text-success">
+                                <i class="bi bi-ev-front me-1"></i>Select Specific Charger Port
+                            </label>
+                            <select class="form-select border-success" id="book-charger">
+                                <option value="">Select Station first...</option>
+                            </select>
+                            <div id="overlap-check-badge" class="mt-1 small text-muted">Select date and times to verify availability.</div>
+                        </div>
+
+                        <!-- Energy Demand Estimate -->
+                        <div class="col-md-6" id="energy-wrapper">
+                            <label for="book-energy" class="form-label fw-semibold small">Estimated Energy Needed (kWh)</label>
+                            <div class="input-group">
+                                <input type="number" step="0.5" min="1" max="150" class="form-control" id="book-energy" placeholder="e.g. 25.0" value="28.0">
+                                <span class="input-group-text">kWh</span>
+                            </div>
+                        </div>
+
+                        <!-- Date Picker -->
+                        <div class="col-md-4">
+                            <label for="book-date" class="form-label fw-semibold small">Booking Date</label>
+                            <input type="date" class="form-control" id="book-date" required>
+                        </div>
+
+                        <!-- Start Time -->
+                        <div class="col-md-4">
+                            <label for="book-start" class="form-label fw-semibold small">Start Time</label>
+                            <input type="time" class="form-control" id="book-start" value="14:00" required>
+                        </div>
+
+                        <!-- End Time -->
+                        <div class="col-md-4">
+                            <label for="book-end" class="form-label fw-semibold small">End Time</label>
+                            <input type="time" class="form-control" id="book-end" value="15:00" required>
+                        </div>
+
+                        <!-- Priority Notice -->
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small">Priority Classification</label>
+                            <div class="p-2 border rounded bg-light small" id="priority-info-box">
+                                <span class="badge bg-secondary me-1">Auto-detected</span>
+                                <span class="text-muted">Priority is determined from verified vehicle registration.</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Feasible Candidate Chargers Preview Box (Used in Greedy Mode) -->
+                    <div class="mt-4 p-3 bg-light rounded border" id="candidates-section">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="fw-bold mb-0 small text-dark"><i class="bi bi-lightning-charge text-primary me-1"></i>Candidate Charger Availability & Greedy Scores</h6>
+                            <button type="button" class="btn btn-xs btn-outline-secondary btn-sm py-0" id="btn-refresh-candidates"><i class="bi bi-arrow-repeat me-1"></i>Scan Candidates</button>
+                        </div>
+                        <div id="candidates-container" class="small text-muted">
+                            Select a vehicle and station to preview candidate chargers.
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                        <a href="/bookings/history" class="btn btn-outline-secondary">View My Bookings</a>
+                        <button type="submit" class="btn btn-primary fw-semibold px-4" id="btn-submit-booking">
+                            <i class="bi bi-lightning-charge me-1"></i> Confirm & Optimize Allocation
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const vehSelect = document.getElementById("book-vehicle");
+const stationSelect = document.getElementById("book-station");
+const chargerSelect = document.getElementById("book-charger");
+const directChargerWrapper = document.getElementById("direct-charger-wrapper");
+const candidatesSection = document.getElementById("candidates-section");
+const overlapCheckBadge = document.getElementById("overlap-check-badge");
+const dateInput = document.getElementById("book-date");
+const startInput = document.getElementById("book-start");
+const endInput = document.getElementById("book-end");
+const candidatesBox = document.getElementById("candidates-container");
+const bookingAlert = document.getElementById("booking-alert");
+const submitBtn = document.getElementById("btn-submit-booking");
+const priorityBox = document.getElementById("priority-info-box");
+
+// Set default date to today
+dateInput.value = new Date().toISOString().split("T")[0];
+
+let userVehicles = [];
+let stationChargers = [];
+let currentMode = "greedy";
+
+// Mode toggle listener
+document.querySelectorAll("input[name='scheduling-mode']").forEach(radio => {
+    radio.addEventListener("change", (e) => {
+        currentMode = e.target.value;
+        if (currentMode === "direct") {
+            directChargerWrapper.style.display = "block";
+            candidatesSection.style.display = "none";
+            submitBtn.className = "btn btn-success fw-semibold px-4";
+            submitBtn.innerHTML = `<i class="bi bi-calendar-check me-1"></i> Reserve Specific Slot (DBMS)`;
+            loadStationChargers();
+        } else {
+            directChargerWrapper.style.display = "none";
+            candidatesSection.style.display = "block";
+            submitBtn.className = "btn btn-primary fw-semibold px-4";
+            submitBtn.innerHTML = `<i class="bi bi-lightning-charge me-1"></i> Confirm & Optimize Allocation`;
+            scanCandidates();
+        }
+    });
+});
+
+// Load user vehicles
+async function initVehicles() {
+    try {
+        const res = await ApiService.getVehicles();
+        userVehicles = res.vehicles || [];
+        vehSelect.innerHTML = "";
+
+        if (userVehicles.length === 0) {
+            vehSelect.innerHTML = `<option value="">No vehicles found. Please register an EV first.</option>`;
+            submitBtn.disabled = true;
+            return;
+        }
+
+        userVehicles.forEach(v => {
+            const opt = document.createElement("option");
+            opt.value = v.id;
+            const emergTag = v.is_emergency ? " [EMERGENCY]" : "";
+            opt.textContent = `${v.vehicle_number} - ${v.model_name}${emergTag} (${v.charging_type})`;
+            vehSelect.appendChild(opt);
+        });
+
+        updatePriorityBadge();
+        scanCandidates();
+    } catch (err) {
+        vehSelect.innerHTML = `<option value="">Error loading vehicles</option>`;
+    }
+}
+
+// Load stations
+async function initStations() {
+    try {
+        const res = await ApiService.getStations();
+        stationSelect.innerHTML = "";
+        (res.stations || []).forEach(s => {
+            const opt = document.createElement("option");
+            opt.value = s.id;
+            opt.textContent = `${s.station_name} (Max Grid: ${s.max_grid_capacity_kw} kW)`;
+            stationSelect.appendChild(opt);
+        });
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const sId = urlParams.get("station_id");
+        if (sId) stationSelect.value = sId;
+
+        scanCandidates();
+    } catch (err) {
+        stationSelect.innerHTML = `<option value="">Error loading stations</option>`;
+    }
+}
+
+function updatePriorityBadge() {
+    const vId = vehSelect.value;
+    const v = userVehicles.find(item => item.id.toString() === vId);
+    if (!v) return;
+
+    if (v.is_emergency) {
+        priorityBox.innerHTML = `
+            <span class="badge bg-danger p-2"><i class="bi bi-star-fill me-1"></i>LEVEL 3 (EMERGENCY)</span>
+            <span class="text-danger fw-semibold ms-2">Preemption privileges active.</span>`;
+    } else {
+        priorityBox.innerHTML = `
+            <span class="badge bg-light text-dark border p-2">LEVEL 1 (NORMAL)</span>
+            <span class="text-muted ms-2">Standard FIFO arrival queueing.</span>`;
+    }
+}
+
+// Load chargers at selected station for Direct Reservation Mode
+async function loadStationChargers() {
+    const sId = stationSelect.value;
+    if (!sId) return;
+
+    try {
+        const res = await ApiService.getStationChargers(sId);
+        stationChargers = res.chargers || [];
+        chargerSelect.innerHTML = "";
+
+        if (stationChargers.length === 0) {
+            chargerSelect.innerHTML = `<option value="">No chargers at this station</option>`;
+            return;
+        }
+
+        stationChargers.forEach(c => {
+            const opt = document.createElement("option");
+            opt.value = c.id;
+            opt.textContent = `${c.charger_identifier} - ${c.charger_type} (${c.power_rating_kw} kW) [${c.status}]`;
+            if (c.status !== "AVAILABLE") {
+                opt.textContent += " (Unavailable)";
+                opt.disabled = true;
+            }
+            chargerSelect.appendChild(opt);
+        });
+
+        checkLiveOverlap();
+    } catch (err) {
+        chargerSelect.innerHTML = `<option value="">Error loading chargers</option>`;
+    }
+}
+
+// Live overlap checker
+async function checkLiveOverlap() {
+    const chId = chargerSelect.value;
+    const dateVal = dateInput.value;
+    const sTime = startInput.value;
+    const eTime = endInput.value;
+
+    if (!chId || !dateVal || !sTime || !eTime) {
+        overlapCheckBadge.innerHTML = `<span class="text-muted">Select port and times to test slot availability.</span>`;
+        return;
+    }
+
+    try {
+        const res = await ApiService.checkBookingOverlap({
+            charger_id: chId,
+            booking_date: dateVal,
+            start_time: sTime,
+            end_time: eTime
+        });
+
+        if (res.has_conflict) {
+            overlapCheckBadge.innerHTML = `
+                <span class="badge bg-danger p-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>DOUBLE BOOKING CONFLICT</span>
+                <span class="text-danger ms-1">Overlaps with ${res.conflict.booking_reference} (${res.conflict.start_time}-${res.conflict.end_time})</span>`;
+        } else {
+            overlapCheckBadge.innerHTML = `
+                <span class="badge bg-success p-1"><i class="bi bi-check-circle-fill me-1"></i>SLOT AVAILABLE</span>
+                <span class="text-success ms-1">No schedule conflicts detected.</span>`;
+        }
+    } catch (err) {
+        overlapCheckBadge.innerHTML = `<span class="text-danger small">${err.message}</span>`;
+    }
+}
+
+// Scan feasible chargers in Greedy Mode
+async function scanCandidates() {
+    if (currentMode !== "greedy") return;
+    const sId = stationSelect.value;
+    const vId = vehSelect.value;
+    if (!sId || !vId) return;
+
+    candidatesBox.innerHTML = `<div class="spinner-border spinner-border-sm text-primary me-1"></div> Evaluating greedy candidate chargers...`;
+
+    try {
+        const res = await ApiService.getAvailableChargers(sId, vId);
+        const candidates = res.feasible_chargers || [];
+
+        if (candidates.length === 0) {
+            candidatesBox.innerHTML = `
+                <div class="text-danger">
+                    <i class="bi bi-exclamation-circle me-1"></i> No compatible AVAILABLE chargers open within grid limits at this station.
+                    <div class="text-muted small mt-1">If scheduled, request will wait in the FIFO Queue until a port becomes available.</div>
+                </div>`;
+            return;
+        }
+
+        let html = `<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr>
+            <th>Port Code</th><th>Connector</th><th>Power Rating</th><th>Greedy Slack</th><th>Grid Load After</th><th>Match Status</th>
+        </tr></thead><tbody>`;
+
+        candidates.forEach((c, idx) => {
+            const isBest = idx === 0;
+            html += `<tr class="${isBest ? 'table-success' : ''}">
+                <td><strong>${c.charger_identifier}</strong></td>
+                <td><span class="badge bg-light text-dark border">${c.charger_type}</span></td>
+                <td>${c.power_rating_kw} kW</td>
+                <td>${c.unused_capacity_kw} kW</td>
+                <td>${c.grid_load_after_kw} / ${c.max_grid_capacity_kw} kW</td>
+                <td>${isBest ? '<span class="badge bg-success"><i class="bi bi-star-fill me-1"></i>Greedy Best-Fit Choice</span>' : '<span class="badge bg-secondary">Feasible Alternative</span>'}</td>
+            </tr>`;
+        });
+        html += `</tbody></table></div>`;
+        candidatesBox.innerHTML = html;
+
+    } catch (err) {
+        candidatesBox.innerHTML = `<span class="text-danger">Error scanning candidates: ${err.message}</span>`;
+    }
+}
+
+vehSelect.addEventListener("change", () => {
+    updatePriorityBadge();
+    if (currentMode === "greedy") scanCandidates();
+});
+stationSelect.addEventListener("change", () => {
+    if (currentMode === "greedy") scanCandidates();
+    else loadStationChargers();
+});
+chargerSelect.addEventListener("change", checkLiveOverlap);
+dateInput.addEventListener("change", checkLiveOverlap);
+startInput.addEventListener("change", checkLiveOverlap);
+endInput.addEventListener("change", checkLiveOverlap);
+document.getElementById("btn-refresh-candidates")?.addEventListener("click", scanCandidates);
+
+// Handle Form Submission
+document.getElementById("booking-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    bookingAlert.className = "alert d-none";
+
+    const vId = vehSelect.value;
+    const sId = stationSelect.value;
+    const dateVal = dateInput.value;
+    const sTime = startInput.value;
+    const eTime = endInput.value;
+    const energy = document.getElementById("book-energy").value;
+
+    submitBtn.disabled = true;
+
+    try {
+        if (currentMode === "direct") {
+            // MODE B: Direct Reservation with Double Booking Prevention (DBMS)
+            const chId = chargerSelect.value;
+            submitBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Verifying Concurrency & Locks...`;
+
+            const res = await ApiService.createBooking({
+                vehicle_id: vId,
+                station_id: sId,
+                charger_id: chId || null,
+                booking_date: dateVal,
+                start_time: sTime,
+                end_time: eTime,
+                energy_demanded_kwh: energy
+            });
+
+            bookingAlert.className = "alert alert-success py-3 d-block";
+            bookingAlert.innerHTML = `
+                <h6 class="fw-bold"><i class="bi bi-shield-check me-1"></i>Slot Reserved Successfully! (Engine 2 DBMS)</h6>
+                <div>${res.message}</div>
+                <div class="small mt-1 text-dark">
+                    Booking Reference: <strong>${res.booking.booking_reference}</strong> &bull;
+                    Charger: <strong>${res.booking.charger_identifier} (${res.booking.power_rating_kw} kW)</strong> &bull;
+                    Slot: <strong>${res.booking.booking_date} ${res.booking.start_time}-${res.booking.end_time}</strong>
+                </div>
+            `;
+            setTimeout(() => window.location.href = "/bookings/history", 2200);
+
+        } else {
+            // MODE A: Greedy Allocation (DSA)
+            submitBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Processing Greedy Allocation...`;
+
+            const qRes = await ApiService.enqueueRequest({
+                vehicle_id: vId,
+                station_id: sId,
+                energy_demanded_kwh: energy
+            });
+
+            const qId = qRes.queue_entry.queue_id;
+            const allocRes = await ApiService.scheduleSlot({
+                station_id: sId,
+                queue_id: qId
+            });
+
+            if (allocRes.status === "success" && allocRes.allocation.allocated) {
+                bookingAlert.className = "alert alert-success py-3 d-block";
+                bookingAlert.innerHTML = `
+                    <h6 class="fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Greedy Allocation Successful!</h6>
+                    <div>${allocRes.message}</div>
+                    <div class="small mt-1 text-dark">
+                        Booking Ref: <strong>${allocRes.allocation.booking_reference}</strong> &bull; 
+                        Port: <strong>${allocRes.allocation.charger_identifier} (${allocRes.allocation.power_rating_kw} kW)</strong>
+                    </div>
+                `;
+                setTimeout(() => window.location.href = "/bookings/history", 2200);
+            } else {
+                bookingAlert.className = "alert alert-warning py-3 d-block";
+                bookingAlert.innerHTML = `
+                    <h6 class="fw-bold"><i class="bi bi-hourglass-split me-1"></i>Placed in Waiting Queue</h6>
+                    <div>${allocRes.message || allocRes.details?.reason}</div>
+                    <div class="small mt-1 text-dark">
+                        Safely stored in Waiting Queue at <strong>Position #${qRes.queue_entry.queue_position}</strong>.
+                    </div>
+                `;
+                setTimeout(() => window.location.href = "/queue", 2500);
+            }
+        }
+
+    } catch (err) {
+        bookingAlert.className = "alert alert-danger py-3 d-block";
+        if (err.status === 409) {
+            // Explicit Double Booking Conflict UI
+            bookingAlert.innerHTML = `
+                <h6 class="fw-bold text-danger"><i class="bi bi-x-octagon-fill me-1"></i>Double Booking Prevented (HTTP 409 Conflict)</h6>
+                <div>${err.message}</div>
+                <div class="mt-2 p-2 bg-white rounded border border-danger small text-dark">
+                    <strong>DBMS Integrity Guard:</strong> Charger <strong>${err.conflictDetails?.charger_identifier || ''}</strong> 
+                    is already booked for <strong>${err.conflictDetails?.conflicting_slot || ''}</strong> 
+                    (Ref: <code>${err.conflictDetails?.conflicting_reference || ''}</code>). Please pick another time slot or charger.
+                </div>
+            `;
+        } else {
+            bookingAlert.textContent = err.message || "Failed to process booking.";
+        }
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = currentMode === "direct" 
+            ? `<i class="bi bi-calendar-check me-1"></i> Reserve Specific Slot (DBMS)`
+            : `<i class="bi bi-lightning-charge me-1"></i> Confirm & Optimize Allocation`;
+    }
+});
+
+document.addEventListener("DOMContentLoaded", async () => {
+    await initVehicles();
+    await initStations();
+});
+</script>
+{% endblock %}

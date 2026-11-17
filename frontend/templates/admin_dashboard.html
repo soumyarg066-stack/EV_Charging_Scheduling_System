@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+
+{% block title %}Admin Dashboard - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Administrative Operations & Control Hub (Engines 1–4){% endblock %}
+
+{% block content %}
+<!-- Top Row: Engine 4 Live Alert Bar -->
+<div class="alert alert-light border shadow-sm d-flex flex-wrap align-items-center justify-content-between p-3 mb-4">
+    <div class="d-flex align-items-center">
+        <span class="badge bg-danger-subtle text-danger border border-danger-subtle me-3 p-2">
+            <i class="bi bi-shield-fill-check fs-4"></i>
+        </span>
+        <div>
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold">Live System Telemetry & Control Engine</h6>
+                <span id="system-health-badge" class="badge bg-success-subtle text-success border border-success-subtle">
+                    <i class="bi bi-check-circle me-1"></i>SYSTEM NOMINAL
+                </span>
+                <span class="text-muted small" id="last-update-text">Updating...</span>
+            </div>
+            <small class="text-muted">Unified command centre coordinating DSA Optimization, DBMS Concurrency, OS Priority Queue, and Monitoring.</small>
+        </div>
+    </div>
+    <div class="d-flex gap-2 mt-2 mt-md-0">
+        <a href="/conflicts" class="btn btn-sm btn-outline-danger"><i class="bi bi-exclamation-triangle me-1"></i>Conflicts</a>
+        <a href="/recovery" class="btn btn-sm btn-outline-primary"><i class="bi bi-magic me-1"></i>Auto-Recovery</a>
+        <a href="/queue" class="btn btn-sm btn-outline-success"><i class="bi bi-people me-1"></i>Queue</a>
+        <button class="btn btn-sm btn-secondary" onclick="refreshAdminDashboard()"><i class="bi bi-arrow-clockwise"></i></button>
+    </div>
+</div>
+
+<!-- 1. Stats Counters Grid -->
+<div class="row g-3 mb-4">
+    <!-- Total Stations -->
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card d-flex align-items-center justify-content-between">
+            <div>
+                <span class="text-muted small fw-semibold">TOTAL STATIONS</span>
+                <h3 class="fw-bold my-1" id="stat-stations"><span class="spinner-border spinner-border-sm"></span></h3>
+                <span class="badge bg-primary-subtle text-primary small">Active Grid Hubs</span>
+            </div>
+            <div class="stat-icon bg-primary-subtle text-primary">
+                <i class="bi bi-geo-alt-fill"></i>
+            </div>
+        </div>
+    </div>
+
+    <!-- Available Chargers (Green) -->
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card d-flex align-items-center justify-content-between">
+            <div>
+                <span class="text-muted small fw-semibold">AVAILABLE CHARGERS</span>
+                <h3 class="fw-bold my-1 text-success" id="stat-chargers-available"><span class="spinner-border spinner-border-sm"></span></h3>
+                <span class="badge status-available small"><i class="bi bi-check-circle me-1"></i>Ready to Allocate</span>
+            </div>
+            <div class="stat-icon bg-success-subtle text-success">
+                <i class="bi bi-lightning-charge-fill"></i>
+            </div>
+        </div>
+    </div>
+
+    <!-- Occupied Chargers (Orange) -->
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card d-flex align-items-center justify-content-between">
+            <div>
+                <span class="text-muted small fw-semibold">OCCUPIED CHARGERS</span>
+                <h3 class="fw-bold my-1 text-warning" id="stat-chargers-occupied"><span class="spinner-border spinner-border-sm"></span></h3>
+                <span class="badge status-occupied small"><i class="bi bi-hourglass-split me-1"></i>Active Charging</span>
+            </div>
+            <div class="stat-icon bg-warning-subtle text-warning">
+                <i class="bi bi-clock-fill"></i>
+            </div>
+        </div>
+    </div>
+
+    <!-- Faulty Chargers (Red) -->
+    <div class="col-sm-6 col-xl-3">
+        <div class="stat-card d-flex align-items-center justify-content-between">
+            <div>
+                <span class="text-muted small fw-semibold">FAULTY / MAINTENANCE</span>
+                <h3 class="fw-bold my-1 text-danger" id="stat-chargers-faulty"><span class="spinner-border spinner-border-sm"></span></h3>
+                <span class="badge status-faulty small" id="stat-faulty-sub"><i class="bi bi-wrench me-1"></i>Requires Recovery</span>
+            </div>
+            <div class="stat-icon bg-danger-subtle text-danger">
+                <i class="bi bi-exclamation-octagon-fill"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 2. Four Engines Telemetry Overview Cards -->
+<div class="row g-3 mb-4">
+    <!-- Engine 1 & 2 Card -->
+    <div class="col-md-4">
+        <div class="card card-custom h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="small fw-bold"><i class="bi bi-cpu text-primary me-2"></i>Engine 1 (DSA) &amp; Engine 2 (DBMS)</span>
+                <span class="badge bg-primary-subtle text-primary">Optimization</span>
+            </div>
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center p-2 mb-2 rounded bg-light border small">
+                    <span>Total Bookings Scheduled</span>
+                    <strong class="font-monospace" id="dsa-total-bookings">0</strong>
+                </div>
+                <div class="d-flex justify-content-between align-items-center p-2 mb-2 rounded bg-light border small">
+                    <span>Active Charging Sessions</span>
+                    <strong class="text-primary font-monospace" id="dsa-active-charging">0</strong>
+                </div>
+                <div class="d-flex justify-content-between align-items-center p-2 mb-2 rounded bg-light border small">
+                    <span>Sessions Completed</span>
+                    <strong class="text-success font-monospace" id="dsa-completed">0</strong>
+                </div>
+                <div class="d-flex justify-content-between align-items-center p-2 rounded bg-success-subtle border border-success-subtle small">
+                    <span class="text-success fw-semibold"><i class="bi bi-shield-check me-1"></i>Double Bookings Blocked</span>
+                    <strong class="text-success font-monospace" id="dbms-prevented">0</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Engine 3 OS Queue Card -->
+    <div class="col-md-4">
+        <div class="card card-custom h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="small fw-bold"><i class="bi bi-people-fill text-success me-2"></i>Engine 3: OS Concurrency &amp; Queue</span>
+                <span class="badge bg-success-subtle text-success">FIFO + Preemption</span>
+            </div>
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center p-3 mb-3 rounded bg-light border">
+                    <div>
+                        <div class="small text-muted fw-semibold">WAITING QUEUE LENGTH</div>
+                        <h4 class="fw-bold mb-0"><span id="stat-queue-count">0</span> <span class="fs-6 fw-normal text-muted">EVs</span></h4>
+                    </div>
+                    <a href="/queue" class="btn btn-sm btn-outline-secondary">View Queue</a>
+                </div>
+                <div class="d-flex justify-content-between align-items-center p-3 rounded bg-danger-subtle border border-danger-subtle">
+                    <div>
+                        <div class="small text-danger fw-bold">EMERGENCY PREEMPTIONS</div>
+                        <h4 class="fw-bold mb-0 text-danger"><span id="stat-emergency-count">0</span> <span class="fs-6 fw-normal text-muted">Fleet Vehicles</span></h4>
+                    </div>
+                    <span class="badge bg-danger">Level 3 Priority</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Engine 4 Monitoring Card -->
+    <div class="col-md-4">
+        <div class="card card-custom h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <span class="small fw-bold"><i class="bi bi-shield-exclamation text-danger me-2"></i>Engine 4: Live Anomaly Status</span>
+                <span class="badge bg-danger-subtle text-danger">Monitoring</span>
+            </div>
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center p-2 mb-2 rounded bg-light border small">
+                    <span>Overall Transformer Load</span>
+                    <strong class="font-monospace" id="grid-overall-text">0.0 / 0.0 kW (0%)</strong>
+                </div>
+                <div class="d-flex justify-content-between align-items-center p-2 mb-2 rounded bg-light border small">
+                    <span>Grid Overload Violations</span>
+                    <strong class="text-danger font-monospace" id="mon-overloads">0</strong>
+                </div>
+                <div class="d-flex justify-content-between align-items-center p-2 mb-3 rounded bg-light border small">
+                    <span>Active Hardware Faults</span>
+                    <strong class="text-danger font-monospace" id="mon-faults">0</strong>
+                </div>
+                <div class="d-grid gap-2">
+                    <a href="/recovery" class="btn btn-sm btn-outline-danger">Auto-Recovery Dispatcher</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 3. Grid Capacity & Power Load Meters per Station -->
+<div class="card card-custom mb-4 shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-speedometer text-success me-2"></i>Live Station Grid Transformers &amp; Load Capacity</h6>
+            <small class="text-muted">Monitored to prevent substation circuit-breaker trips</small>
+        </div>
+        <a href="/stations" class="btn btn-sm btn-outline-primary">Manage Stations</a>
+    </div>
+    <div class="card-body" id="grid-bars-container">
+        <div class="text-center py-3 text-muted small"><div class="spinner-border spinner-border-sm text-primary me-1"></div> Loading grid meters...</div>
+    </div>
+</div>
+
+<!-- 4. Recent System Audit Trail -->
+<div class="card card-custom mb-4 shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-journal-medical text-primary me-2"></i>Recent System Audit Trail (MySQL <code>audit_logs</code>)</h6>
+            <small class="text-muted">Immutable events recorded across all 4 engines</small>
+        </div>
+        <a href="/audit-logs" class="btn btn-sm btn-outline-secondary">View Full Audit Log</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase">
+                <tr>
+                    <th>Log ID</th>
+                    <th>Event Type</th>
+                    <th>Severity</th>
+                    <th>Entity / Station</th>
+                    <th>Diagnosis Description</th>
+                    <th>Timestamp</th>
+                </tr>
+            </thead>
+            <tbody id="admin-audit-tbody">
+                <tr>
+                    <td colspan="6" class="text-center py-3 text-muted">Loading audit events...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function refreshAdminDashboard() {
+    try {
+        const res = await ApiService.getAdminDashboard();
+        const data = res.data || {};
+        const infra = data.infrastructure || {};
+        const dsa = data.engine_1_dsa || {};
+        const dbms = data.engine_2_dbms || {};
+        const osQueue = data.engine_3_os || {};
+        const mon = data.engine_4_monitoring || {};
+        const logs = data.recent_audit_trail || [];
+
+        // 1. Update timestamp & System Health Pill
+        document.getElementById("last-update-text").textContent = `Updated: ${data.timestamp.substring(11, 19)}`;
+        const healthBadge = document.getElementById("system-health-badge");
+        if (data.system_health === "CRITICAL") {
+            healthBadge.className = "badge bg-danger p-2";
+            healthBadge.innerHTML = `<i class="bi bi-fire me-1"></i>CRITICAL ANOMALIES`;
+        } else if (data.system_health === "WARNING") {
+            healthBadge.className = "badge bg-warning text-dark p-2";
+            healthBadge.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i>WARNING ACTIVE`;
+        } else {
+            healthBadge.className = "badge bg-success-subtle text-success border border-success-subtle p-2";
+            healthBadge.innerHTML = `<i class="bi bi-check-circle me-1"></i>SYSTEM NOMINAL`;
+        }
+
+        // 2. KPI Counters
+        document.getElementById("stat-stations").textContent = infra.total_stations || 0;
+        document.getElementById("stat-chargers-available").textContent = infra.chargers_available || 0;
+        document.getElementById("stat-chargers-occupied").textContent = infra.chargers_occupied || 0;
+        document.getElementById("stat-chargers-faulty").textContent = infra.chargers_faulty || 0;
+
+        // 3. Engine Telemetry
+        document.getElementById("dsa-total-bookings").textContent = dsa.total_bookings || 0;
+        document.getElementById("dsa-active-charging").textContent = dsa.active_charging || 0;
+        document.getElementById("dsa-completed").textContent = dsa.completed || 0;
+        document.getElementById("dbms-prevented").textContent = `${dbms.double_bookings_prevented || 0} Blocked`;
+
+        document.getElementById("stat-queue-count").textContent = osQueue.queue_length || 0;
+        document.getElementById("stat-emergency-count").textContent = osQueue.emergency_count || 0;
+
+        document.getElementById("grid-overall-text").textContent = `${infra.total_active_load_kw.toFixed(1)} / ${infra.total_grid_capacity_kw.toFixed(1)} kW (${infra.overall_utilization_percent}%)`;
+        document.getElementById("mon-overloads").textContent = mon.grid_overloads_count || 0;
+        document.getElementById("mon-faults").textContent = mon.faulty_chargers_count || 0;
+
+        // 4. Station Grid Load Progress Bars
+        const gridContainer = document.getElementById("grid-bars-container");
+        gridContainer.innerHTML = "";
+        (infra.stations || []).forEach(s => {
+            const pct = s.utilization_percent || 0;
+            const barColor = s.is_overloaded ? "bg-danger" : (pct >= 90 ? "bg-warning" : "bg-success");
+
+            const barDiv = document.createElement("div");
+            barDiv.className = "mb-3";
+            barDiv.innerHTML = `
+                <div class="d-flex justify-content-between small fw-semibold mb-1">
+                    <span>
+                        <strong>${s.station_name}</strong> 
+                        ${s.is_overloaded ? '<span class="badge bg-danger ms-2">OVERLOAD BREACH</span>' : ''}
+                    </span>
+                    <span class="text-dark font-monospace">${s.current_load_kw.toFixed(1)} kW / ${s.max_grid_capacity_kw.toFixed(1)} kW (${pct}%)</span>
+                </div>
+                <div class="progress" style="height: 12px;">
+                    <div class="progress-bar ${barColor}" role="progressbar" style="width: ${Math.min(pct, 100)}%;"></div>
+                </div>
+            `;
+            gridContainer.appendChild(barDiv);
+        });
+
+        // 5. Recent Audit Logs
+        const auditTbody = document.getElementById("admin-audit-tbody");
+        if (logs.length === 0) {
+            auditTbody.innerHTML = `<tr><td colspan="6" class="text-center py-3 text-muted">No audit events recorded yet.</td></tr>`;
+        } else {
+            auditTbody.innerHTML = "";
+            logs.forEach(l => {
+                const sevClass = l.severity === "CRITICAL" ? "badge bg-danger" : (l.severity === "WARNING" ? "badge bg-warning text-dark" : "badge bg-info text-dark");
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td class="font-monospace text-muted">${l.id}</td>
+                    <td><span class="badge bg-light text-dark border">${l.event_type}</span></td>
+                    <td><span class="${sevClass}">${l.severity}</span></td>
+                    <td>${l.station_name || '-'}${l.charger_identifier ? ' / ' + l.charger_identifier : ''}</td>
+                    <td>${l.description}</td>
+                    <td class="text-muted small">${l.created_at}</td>
+                `;
+                auditTbody.appendChild(tr);
+            });
+        }
+
+    } catch (err) {
+        console.error("Failed to refresh admin dashboard:", err);
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    refreshAdminDashboard();
+    // Lightweight live polling: update every 6 seconds
+    setInterval(refreshAdminDashboard, 6000);
+});
+</script>
+{% endblock %}

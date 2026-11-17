@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}Audit Logs - EV Charging Scheduling System{% endblock %}
+{% block page_title %}System Audit Logs & Operational History{% endblock %}
+
+{% block content %}
+<div class="card card-custom shadow-sm mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center py-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-file-earmark-medical text-primary me-2"></i>Immutable System Event Ledger</h6>
+            <small class="text-muted">Recorded from <code>ev_charging_db.audit_logs</code> table</small>
+        </div>
+        <div class="d-flex gap-2 mt-2 mt-sm-0">
+            <span class="badge bg-secondary-subtle text-secondary border">2 Seed Records in DB</span>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase">
+                <tr>
+                    <th>Log ID</th>
+                    <th>Timestamp</th>
+                    <th>Event Type</th>
+                    <th>Severity</th>
+                    <th>Associated Entities</th>
+                    <th>Description</th>
+                    <th>Diagnostic JSON</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Seed Log 1 -->
+                <tr>
+                    <td class="fw-bold">#1</td>
+                    <td class="text-muted font-monospace text-nowrap">2026-10-30 14:27</td>
+                    <td><span class="badge bg-info-subtle text-info border border-info-subtle">SYSTEM_ALERT</span></td>
+                    <td><span class="badge bg-info text-dark">INFO</span></td>
+                    <td>Station #1 &bull; Admin #1</td>
+                    <td>EV Charging Scheduling System database schema initialized successfully.</td>
+                    <td><code class="text-muted small">{"version": "1.0", "phase": "Phase 2"}</code></td>
+                </tr>
+
+                <!-- Seed Log 2 -->
+                <tr class="table-warning">
+                    <td class="fw-bold">#2</td>
+                    <td class="text-muted font-monospace text-nowrap">2026-10-30 14:27</td>
+                    <td><span class="badge bg-danger-subtle text-danger border border-danger-subtle">CHARGER_FAILURE</span></td>
+                    <td><span class="badge bg-warning text-dark">WARNING</span></td>
+                    <td>Station #1 &bull; Charger #4</td>
+                    <td>Charger CGH-CHAD-04 reported hardware fault. Marked as FAULTY.</td>
+                    <td><code class="text-danger small">{"charger_id": 4, "fault_code": "ERR_CONN_TIMEOUT"}</code></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

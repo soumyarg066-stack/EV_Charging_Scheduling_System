@@ -1,0 +1,585 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "EV Charging Scheduling System API",
+    "version": "1.0.0",
+    "description": "OpenAPI definition for the Flask and MySQL application. This document is JSON-formatted YAML (JSON is a valid YAML 1.2 subset), so the application can serve the same spec without adding a YAML parser dependency. The complete endpoint summary is in API_MATRIX.md. Protected routes can also return 503 if database-backed account-role verification is unavailable."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Current application origin, local or deployed"
+    }
+  ],
+  "tags": [
+    {"name":"System"},
+    {"name":"Authentication"},
+    {"name":"Vehicles"},
+    {"name":"Stations"},
+    {"name":"Chargers"},
+    {"name":"Scheduling"},
+    {"name":"Bookings"},
+    {"name":"Queue"},
+    {"name":"Conflicts"},
+    {"name":"Recovery"},
+    {"name":"Dashboard"},
+    {"name":"Documentation"}
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags":["System"],
+        "summary":"Check Flask liveness",
+        "responses":{"200":{"$ref":"#/components/responses/Success200"}}
+      }
+    },
+    "/api/db-check": {
+      "get": {
+        "tags":["System"],
+        "summary":"Check MySQL connection and database tables (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags":["Authentication"],
+        "summary":"Register a driver account",
+        "requestBody":{"$ref":"#/components/requestBodies/RegisterUser"},
+        "responses":{"201":{"$ref":"#/components/responses/Created201"},"400":{"$ref":"#/components/responses/Error400"},"409":{"$ref":"#/components/responses/Error409"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags":["Authentication"],
+        "summary":"Authenticate and establish a Flask session cookie",
+        "requestBody":{"$ref":"#/components/requestBodies/Login"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags":["Authentication"],
+        "summary":"Clear the current session",
+        "responses":{"200":{"$ref":"#/components/responses/Success200"}}
+      }
+    },
+    "/api/auth/change-password": {
+      "post": {
+        "tags":["Authentication"],
+        "summary":"Change the authenticated user's password",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/ChangePassword"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"503":{"$ref":"#/components/responses/Error503"}}
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags":["Authentication"],
+        "summary":"Get the authenticated user's profile",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/vehicles": {
+      "get": {
+        "tags":["Vehicles"],
+        "summary":"List active vehicles owned by the current user; admins can list all vehicles",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"$ref":"#/components/parameters/AllVehicles"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "post": {
+        "tags":["Vehicles"],
+        "summary":"Register a vehicle for the current user",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/RegisterVehicle"},
+        "responses":{"201":{"$ref":"#/components/responses/Created201"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"409":{"$ref":"#/components/responses/Error409"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/vehicles/{vehicle_id}/status": {
+      "patch": {
+        "tags":["Vehicles"],
+        "summary":"Activate or deactivate an owned vehicle",
+        "description":"Deactivation is blocked while the vehicle has a confirmed, charging, rescheduled, or waiting booking. Booking history is retained.",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"name":"vehicle_id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["is_active"],"properties":{"is_active":{"type":"boolean"}}},"example":{"is_active":false}}}},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/stations": {
+      "get": {
+        "tags":["Stations"],
+        "summary":"List stations and charger counts",
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "post": {
+        "tags":["Stations"],
+        "summary":"Create a station (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/CreateStation"},
+        "responses":{"201":{"$ref":"#/components/responses/Created201"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/stations/{station_id}": {
+      "parameters":[{"$ref":"#/components/parameters/StationId"}],
+      "get": {
+        "tags":["Stations"],
+        "summary":"Get a station and its chargers",
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "put": {
+        "tags":["Stations"],
+        "summary":"Update station details (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/UpdateStation"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/chargers": {
+      "get": {
+        "tags":["Chargers"],
+        "summary":"List chargers with optional station, status, and type filters",
+        "parameters":[{"$ref":"#/components/parameters/StationFilter"},{"$ref":"#/components/parameters/ChargerStatusFilter"},{"$ref":"#/components/parameters/ChargerTypeFilter"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "post": {
+        "tags":["Chargers"],
+        "summary":"Create a charger (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/CreateCharger"},
+        "responses":{"201":{"$ref":"#/components/responses/Created201"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/chargers/{charger_id}": {
+      "parameters":[{"$ref":"#/components/parameters/ChargerId"}],
+      "get": {
+        "tags":["Chargers"],
+        "summary":"Get one charger",
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "put": {
+        "tags":["Chargers"],
+        "summary":"Update a charger (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/UpdateCharger"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/stations/{station_id}/chargers": {
+      "parameters":[{"$ref":"#/components/parameters/StationId"}],
+      "get": {
+        "tags":["Chargers"],
+        "summary":"List chargers installed at one station",
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/schedule": {
+      "post": {
+        "tags":["Scheduling"],
+        "summary":"Create a charging booking with greedy charger selection",
+        "description":"Requires an authenticated session. The registered vehicle connector and emergency flag are authoritative; an optional supplied charging_type must match the vehicle. If energy_demanded_kwh is omitted but battery_percentage is supplied, required energy is calculated from registered battery capacity. Booking insertion and overlap checks use BookingService's MySQL transaction.",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/Schedule"},
+        "responses":{"201":{"$ref":"#/components/responses/Scheduled201"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"409":{"$ref":"#/components/responses/Error409"},"415":{"$ref":"#/components/responses/Error415"},"500":{"$ref":"#/components/responses/Error500"},"503":{"$ref":"#/components/responses/Error503"}}
+      }
+    },
+    "/api/schedule": {
+      "post": {
+        "tags":["Scheduling"],
+        "summary":"Dispatch the next eligible waiting-queue request (admin only)",
+        "description":"This existing queue-dispatch operation is separate from POST /schedule. Admin access is required. It applies emergency priority/FIFO order and greedy charger allocation.",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/DispatchQueue"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/allocation/available-chargers": {
+      "get": {
+        "tags":["Scheduling"],
+        "summary":"Preview compatible chargers and greedy scores",
+        "parameters":[{"$ref":"#/components/parameters/RequiredStationFilter"},{"$ref":"#/components/parameters/VehicleFilter"},{"$ref":"#/components/parameters/ChargingTypeFilter"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/bookings": {
+      "get": {
+        "tags":["Bookings"],
+        "summary":"List bookings visible to the current user",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"$ref":"#/components/parameters/StationFilter"},{"$ref":"#/components/parameters/ChargerFilter"},{"$ref":"#/components/parameters/BookingDateFilter"},{"$ref":"#/components/parameters/BookingStatusFilter"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "post": {
+        "tags":["Bookings"],
+        "summary":"Create a charging appointment",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/CreateBooking"},
+        "responses":{"201":{"$ref":"#/components/responses/Created201"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"409":{"$ref":"#/components/responses/Error409"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/bookings/{booking_id}": {
+      "parameters":[{"$ref":"#/components/parameters/BookingId"}],
+      "get": {
+        "tags":["Bookings"],
+        "summary":"Get one booking",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "delete": {
+        "tags":["Bookings"],
+        "summary":"Cancel a booking",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/CancelBooking"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/bookings/{booking_id}/cancel": {
+      "parameters":[{"$ref":"#/components/parameters/BookingId"}],
+      "post": {
+        "tags":["Bookings"],
+        "summary":"Cancel a booking (POST alias)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/CancelBooking"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/bookings/{booking_id}/status": {
+      "parameters":[{"$ref":"#/components/parameters/BookingId"}],
+      "put": {
+        "tags":["Bookings"],
+        "summary":"Transition the booking lifecycle status",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/UpdateBookingStatus"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "patch": {
+        "tags":["Bookings"],
+        "summary":"Transition the booking lifecycle status",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/UpdateBookingStatus"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/bookings/check-overlap": {
+      "post": {
+        "tags":["Bookings"],
+        "summary":"Check whether a charger slot overlaps an existing booking",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/CheckOverlap"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"}}
+      }
+    },
+    "/api/queue": {
+      "get": {
+        "tags":["Queue"],
+        "summary":"List waiting-queue entries by emergency priority and FIFO",
+        "description":"Requires authentication. Drivers see only their own queue entries; administrators may see all entries.",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"$ref":"#/components/parameters/StationFilter"},{"$ref":"#/components/parameters/QueueStatusFilter"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "post": {
+        "tags":["Queue"],
+        "summary":"Add a vehicle request to the priority queue",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/Enqueue"},
+        "responses":{"201":{"$ref":"#/components/responses/Created201"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"409":{"$ref":"#/components/responses/Error409"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/queue/{queue_id}": {
+      "parameters":[{"$ref":"#/components/parameters/QueueId"}],
+      "get": {
+        "tags":["Queue"],
+        "summary":"Get one queue entry",
+        "description":"Requires authentication. Drivers can access only their own entry; administrators may access any entry.",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      },
+      "delete": {
+        "tags":["Queue"],
+        "summary":"Cancel a waiting queue entry",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/queue/position/{queue_id}": {
+      "parameters":[{"$ref":"#/components/parameters/QueueId"}],
+      "get": {
+        "tags":["Queue"],
+        "summary":"Get the current queue position and wait estimate",
+        "description":"Requires authentication. Drivers can access only their own entry; administrators may access any entry.",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/queue/process-next": {
+      "post": {
+        "tags":["Queue"],
+        "summary":"Process the next priority/FIFO request (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/ProcessQueue"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/conflicts": {
+      "get": {
+        "tags":["Conflicts"],
+        "summary":"Scan for charger faults, grid overloads, and double bookings (admin only)",
+        "description":"Admin access is required. Conflict items include affected booking details where available.",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/ConflictList200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/conflicts": {
+      "get": {
+        "tags":["Conflicts"],
+        "summary":"Conflict scan alias (admin only; JSON or browser HTML)",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"name":"format","in":"query","required":false,"schema":{"type":"string","enum":["json"]},"description":"Use json to force the JSON conflict report."}],
+        "responses":{"200":{"$ref":"#/components/responses/ConflictList200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/conflicts/summary": {
+      "get": {
+        "tags":["Conflicts"],
+        "summary":"Get conflict counts and system status (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/conflicts/audit-logs": {
+      "get": {
+        "tags":["Conflicts"],
+        "summary":"Get recent conflict and fault audit events (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"$ref":"#/components/parameters/Limit20"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/conflicts/simulate-fault": {
+      "post": {
+        "tags":["Conflicts"],
+        "summary":"Mark a charger faulty (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/SimulateFault"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/conflicts/resolve-fault": {
+      "post": {
+        "tags":["Conflicts"],
+        "summary":"Restore a faulty charger to available (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/ResolveFault"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/conflicts/simulate-overload": {
+      "post": {
+        "tags":["Conflicts"],
+        "summary":"Simulate station grid overload (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/SimulateOverload"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/conflicts/resolve-overload": {
+      "post": {
+        "tags":["Conflicts"],
+        "summary":"Set station grid load to a safe value (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/ResolveOverload"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"400":{"$ref":"#/components/responses/Error400"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"404":{"$ref":"#/components/responses/Error404"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/recovery/candidates": {
+      "get": {
+        "tags":["Recovery"],
+        "summary":"List disrupted bookings that may need recovery (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"$ref":"#/components/parameters/StationFilter"},{"$ref":"#/components/parameters/ChargerFilter"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/recovery/run": {
+      "post": {
+        "tags":["Recovery"],
+        "summary":"Run the recovery pipeline (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "requestBody":{"$ref":"#/components/requestBodies/RunRecovery"},
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/recovery/reschedule/{booking_id}": {
+      "parameters":[{"$ref":"#/components/parameters/BookingId"}],
+      "post": {
+        "tags":["Recovery"],
+        "summary":"Recover one disrupted booking (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/recovery/history": {
+      "get": {
+        "tags":["Recovery"],
+        "summary":"Get recovery audit history (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"$ref":"#/components/parameters/Limit20"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/dashboard/admin": {
+      "get": {
+        "tags":["Dashboard"],
+        "summary":"Get operational dashboard metrics (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/dashboard/user": {
+      "get": {
+        "tags":["Dashboard"],
+        "summary":"Get the current driver's dashboard metrics",
+        "security":[{"cookieAuth":[]}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/audit-logs": {
+      "get": {
+        "tags":["System"],
+        "summary":"List audit records with optional filters (admin only)",
+        "security":[{"cookieAuth":[]}],
+        "parameters":[{"$ref":"#/components/parameters/AuditEventType"},{"$ref":"#/components/parameters/AuditSeverity"},{"$ref":"#/components/parameters/StationFilter"},{"$ref":"#/components/parameters/Limit50"}],
+        "responses":{"200":{"$ref":"#/components/responses/Success200"},"401":{"$ref":"#/components/responses/Error401"},"403":{"$ref":"#/components/responses/Error403"},"500":{"$ref":"#/components/responses/Error500"}}
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags":["Documentation"],
+        "summary":"Return this OpenAPI document as JSON",
+        "responses":{"200":{"$ref":"#/components/responses/OpenApiJson200"}}
+      }
+    },
+    "/api/docs": {
+      "get": {
+        "tags":["Documentation"],
+        "summary":"Render the existing browser API explorer (HTML)",
+        "responses":{"200":{"$ref":"#/components/responses/DocsPage200"}}
+      }
+    },
+    "/api/openapi.yaml": {
+      "get": {
+        "tags":["Documentation"],
+        "summary":"Download this OpenAPI document as YAML",
+        "responses":{"200":{"$ref":"#/components/responses/OpenApiYaml200"}}
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "cookieAuth":{"type":"apiKey","in":"cookie","name":"session","description":"Flask session cookie obtained from POST /api/auth/login."}
+    },
+    "schemas": {
+      "ErrorResponse":{"type":"object","required":["status","message"],"properties":{"status":{"type":"string","enum":["error","conflict"]},"message":{"type":"string"},"details":{"type":"object","additionalProperties":true}},"additionalProperties":true},
+      "SuccessResponse":{"type":"object","required":["status"],"properties":{"status":{"type":"string","enum":["success","free","conflict","unallocated"]},"message":{"type":"string"},"count":{"type":"integer"},"data":{"type":"object","additionalProperties":true},"booking":{"$ref":"#/components/schemas/Booking"},"notifications":{"$ref":"#/components/schemas/NotificationResult"},"conflict_details":{"type":"object","additionalProperties":true}},"additionalProperties":true},
+      "NotificationResult":{"type":"object","properties":{"status":{"type":"string","enum":["PROCESSED","UNAVAILABLE"]},"error":{"type":"string","nullable":true},"channels":{"type":"array","items":{"type":"object","required":["channel","status"],"properties":{"channel":{"type":"string","enum":["EMAIL","SMS"]},"status":{"type":"string","enum":["PENDING","PROCESSING","SENT","FAILED","SKIPPED"]},"error":{"type":"string","nullable":true},"provider_message_id":{"type":"string","nullable":true}}}}},"additionalProperties":true},
+      "Booking":{"type":"object","required":["id","booking_reference","vehicle_id","station_id","charger_id","booking_date","start_time","end_time","priority","status"],"properties":{"id":{"type":"integer","example":123},"booking_reference":{"type":"string","example":"BK-20271107-ABC123"},"user_id":{"type":"integer","example":2},"vehicle_id":{"type":"integer","example":3},"vehicle_number":{"type":"string","example":"KA-03-EV-2045"},"station_id":{"type":"integer","example":3},"station_name":{"type":"string","example":"Whitefield Tech Corridor Hub"},"charger_id":{"type":"integer","example":8},"charger_identifier":{"type":"string","example":"WTC-AC-01"},"charger_type":{"type":"string","example":"Type2_AC"},"power_rating_kw":{"type":"number","example":22},"booking_date":{"type":"string","format":"date","example":"2027-11-07"},"start_time":{"type":"string","example":"14:00"},"end_time":{"type":"string","example":"15:00"},"priority":{"type":"string","enum":["REGULAR","EMERGENCY"]},"status":{"type":"string","example":"CONFIRMED"},"energy_demanded_kwh":{"type":"number","nullable":true,"example":9.52}}},
+      "OpenApiDocument":{"type":"object","required":["openapi","info","paths"],"properties":{"openapi":{"type":"string","example":"3.0.0"},"info":{"type":"object"},"paths":{"type":"object"}}}
+    },
+    "parameters": {
+      "StationId":{"name":"station_id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},
+      "ChargerId":{"name":"charger_id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},
+      "BookingId":{"name":"booking_id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},
+      "QueueId":{"name":"queue_id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},
+      "AllVehicles":{"name":"all","in":"query","required":false,"description":"Admin-only option to list all vehicles.","schema":{"type":"boolean","default":false}},
+      "StationFilter":{"name":"station_id","in":"query","required":false,"schema":{"type":"integer","minimum":1}},
+      "RequiredStationFilter":{"name":"station_id","in":"query","required":true,"schema":{"type":"integer","minimum":1}},
+      "VehicleFilter":{"name":"vehicle_id","in":"query","required":false,"schema":{"type":"integer","minimum":1}},
+      "ChargerFilter":{"name":"charger_id","in":"query","required":false,"schema":{"type":"integer","minimum":1}},
+      "ChargerStatusFilter":{"name":"status","in":"query","required":false,"schema":{"type":"string","enum":["AVAILABLE","OCCUPIED","FAULTY","MAINTENANCE"]}},
+      "ChargerTypeFilter":{"name":"type","in":"query","required":false,"schema":{"type":"string","enum":["Type2_AC","CCS2_DC","CHAdeMO_DC","GB_T"]}},
+      "ChargingTypeFilter":{"name":"charging_type","in":"query","required":false,"schema":{"type":"string","enum":["Type2_AC","CCS2_DC","CHAdeMO_DC","GB_T"]}},
+      "BookingDateFilter":{"name":"booking_date","in":"query","required":false,"schema":{"type":"string","format":"date"}},
+      "BookingStatusFilter":{"name":"status","in":"query","required":false,"schema":{"type":"string"}},
+      "QueueStatusFilter":{"name":"status","in":"query","required":false,"schema":{"type":"string","default":"WAITING"}},
+      "Limit20":{"name":"limit","in":"query","required":false,"schema":{"type":"integer","default":20,"minimum":1}},
+      "Limit50":{"name":"limit","in":"query","required":false,"schema":{"type":"integer","default":50,"minimum":1}},
+      "AuditEventType":{"name":"event_type","in":"query","required":false,"schema":{"type":"string"}},
+      "AuditSeverity":{"name":"severity","in":"query","required":false,"schema":{"type":"string","enum":["INFO","WARNING","CRITICAL"]}}
+    },
+    "requestBodies": {
+      "RegisterUser":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["full_name","email","password","confirm_password"],"properties":{"full_name":{"type":"string"},"email":{"type":"string","format":"email"},"password":{"type":"string","minLength":6},"confirm_password":{"type":"string"},"phone":{"type":"string"}}},"example":{"full_name":"Alex Driver","email":"alex@example.com","password":"example-pass","confirm_password":"example-pass"}}}},
+      "Login":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["email","password"],"properties":{"email":{"type":"string","format":"email"},"password":{"type":"string"}}},"example":{"email":"alex@example.com","password":"example-pass"}}}},
+      "ChangePassword":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["current_password","new_password","confirm_password"],"properties":{"current_password":{"type":"string"},"new_password":{"type":"string","minLength":12},"confirm_password":{"type":"string","minLength":12}}},"example":{"current_password":"current-password","new_password":"new-strong-password","confirm_password":"new-strong-password"}}}},
+      "RegisterVehicle":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["vehicle_number","model_name"],"properties":{"vehicle_number":{"type":"string"},"model_name":{"type":"string"},"battery_capacity_kwh":{"type":"number","default":40},"current_battery_percentage":{"type":"number","minimum":0,"maximum":100,"default":50},"charging_type":{"type":"string","enum":["Type2_AC","CCS2_DC","CHAdeMO_DC","GB_T"]},"is_emergency":{"type":"boolean"}}},"example":{"vehicle_number":"KA-03-EV-2045","model_name":"Example EV","battery_capacity_kwh":40,"current_battery_percentage":45,"charging_type":"Type2_AC","is_emergency":false}}}},
+      "CreateStation":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["station_name","location"],"properties":{"station_name":{"type":"string"},"location":{"type":"string"},"latitude":{"type":"number","nullable":true},"longitude":{"type":"number","nullable":true},"max_grid_capacity_kw":{"type":"number","default":150},"status":{"type":"string","enum":["ACTIVE","OVERLOADED","OFFLINE","MAINTENANCE"]}}},"example":{"station_name":"North Hub","location":"North Road","max_grid_capacity_kw":150,"status":"ACTIVE"}}}},
+      "UpdateStation":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"station_name":{"type":"string"},"location":{"type":"string"},"latitude":{"type":"number","nullable":true},"longitude":{"type":"number","nullable":true},"max_grid_capacity_kw":{"type":"number"},"status":{"type":"string","enum":["ACTIVE","OVERLOADED","OFFLINE","MAINTENANCE"]}}},"example":{"status":"ACTIVE","max_grid_capacity_kw":180}}}},
+      "CreateCharger":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["station_id","charger_identifier","charger_type"],"properties":{"station_id":{"type":"integer","minimum":1},"charger_identifier":{"type":"string"},"charger_type":{"type":"string","enum":["Type2_AC","CCS2_DC","CHAdeMO_DC","GB_T"]},"power_rating_kw":{"type":"number","default":50},"status":{"type":"string","enum":["AVAILABLE","OCCUPIED","FAULTY","MAINTENANCE"]}}},"example":{"station_id":3,"charger_identifier":"WTC-AC-01","charger_type":"Type2_AC","power_rating_kw":22,"status":"AVAILABLE"}}}},
+      "UpdateCharger":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"charger_identifier":{"type":"string"},"charger_type":{"type":"string","enum":["Type2_AC","CCS2_DC","CHAdeMO_DC","GB_T"]},"power_rating_kw":{"type":"number"},"status":{"type":"string","enum":["AVAILABLE","OCCUPIED","FAULTY","MAINTENANCE"]}}},"example":{"status":"AVAILABLE","power_rating_kw":22}}}},
+      "Schedule":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["vehicle_id","station_id","booking_date","start_time","end_time"],"properties":{"vehicle_id":{"type":"integer","minimum":1},"station_id":{"type":"integer","minimum":1},"booking_date":{"type":"string","format":"date"},"start_time":{"type":"string","pattern":"^([01][0-9]|2[0-3]):[0-5][0-9]$"},"end_time":{"type":"string","pattern":"^([01][0-9]|2[0-3]):[0-5][0-9]$"},"charger_id":{"type":"integer","minimum":1},"battery_percentage":{"type":"number","minimum":0,"maximum":100},"charging_type":{"type":"string","enum":["Type2_AC","CCS2_DC","CHAdeMO_DC","GB_T"]},"energy_demanded_kwh":{"type":"number","minimum":0}}},"example":{"vehicle_id":3,"station_id":3,"booking_date":"2027-11-07","start_time":"14:00","end_time":"15:00","battery_percentage":45,"charging_type":"Type2_AC"}}}},
+      "DispatchQueue":{"required":false,"content":{"application/json":{"schema":{"type":"object","properties":{"station_id":{"type":"integer","minimum":1},"queue_id":{"type":"integer","minimum":1}}},"example":{"station_id":3}}}},
+      "CreateBooking":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["vehicle_id","station_id","booking_date","start_time","end_time"],"properties":{"vehicle_id":{"type":"integer"},"station_id":{"type":"integer"},"charger_id":{"type":"integer"},"booking_date":{"type":"string","format":"date"},"start_time":{"type":"string"},"end_time":{"type":"string"},"energy_demanded_kwh":{"type":"number"}}},"example":{"vehicle_id":3,"station_id":3,"booking_date":"2027-11-07","start_time":"14:00","end_time":"15:00","energy_demanded_kwh":22}}}},
+      "CancelBooking":{"required":false,"content":{"application/json":{"schema":{"type":"object","properties":{"reason":{"type":"string"}}},"example":{"reason":"Plans changed"}}}},
+      "UpdateBookingStatus":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["status"],"properties":{"status":{"type":"string","enum":["CHARGING","COMPLETED","CANCELLED"]},"notes":{"type":"string"}}},"example":{"status":"CHARGING"}}}},
+      "CheckOverlap":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["charger_id","booking_date","start_time","end_time"],"properties":{"charger_id":{"type":"integer"},"booking_date":{"type":"string","format":"date"},"start_time":{"type":"string"},"end_time":{"type":"string"}}},"example":{"charger_id":8,"booking_date":"2027-11-07","start_time":"14:00","end_time":"15:00"}}}},
+      "Enqueue":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["vehicle_id","station_id"],"properties":{"vehicle_id":{"type":"integer"},"station_id":{"type":"integer"},"energy_demanded_kwh":{"type":"number"}}},"example":{"vehicle_id":3,"station_id":3,"energy_demanded_kwh":22}}}},
+      "ProcessQueue":{"required":false,"content":{"application/json":{"schema":{"type":"object","properties":{"station_id":{"type":"integer"}}},"example":{"station_id":3}}}},
+      "SimulateFault":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["charger_id"],"properties":{"charger_id":{"type":"integer"},"fault_code":{"type":"string"},"notes":{"type":"string"}}},"example":{"charger_id":8,"fault_code":"ERR_CONN_TIMEOUT","notes":"Admin test"}}}},
+      "ResolveFault":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["charger_id"],"properties":{"charger_id":{"type":"integer"}}},"example":{"charger_id":8}}}},
+      "SimulateOverload":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["station_id"],"properties":{"station_id":{"type":"integer"},"overload_kw":{"type":"number","default":25}}},"example":{"station_id":3,"overload_kw":25}}}},
+      "ResolveOverload":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["station_id"],"properties":{"station_id":{"type":"integer"},"target_load_kw":{"type":"number","default":0}}},"example":{"station_id":3,"target_load_kw":0}}}},
+      "RunRecovery":{"required":false,"content":{"application/json":{"schema":{"type":"object","properties":{"station_id":{"type":"integer"},"charger_id":{"type":"integer"},"booking_id":{"type":"integer"}}},"example":{"station_id":3}}}}
+    },
+    "responses": {
+      "Success200":{"description":"Request succeeded.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SuccessResponse"},"example":{"status":"success","message":"Request completed."}}}},
+      "Created201":{"description":"Resource created.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SuccessResponse"},"example":{"status":"success","message":"Resource created."}}}},
+      "Scheduled201":{"description":"Booking created and committed to MySQL. The notifications object reports provider delivery or skip/failure status; provider delivery is not guaranteed by booking success.","content":{"application/json":{"schema":{"type":"object","required":["status","booking"],"properties":{"status":{"type":"string","example":"success"},"message":{"type":"string"},"booking":{"$ref":"#/components/schemas/Booking"},"notifications":{"$ref":"#/components/schemas/NotificationResult"}}},"example":{"status":"success","message":"Charging schedule created successfully.","booking":{"id":123,"booking_reference":"BK-20271107-ABC123","vehicle_id":3,"vehicle_number":"KA-03-EV-2045","station_id":3,"station_name":"Whitefield Tech Corridor Hub","charger_id":8,"charger_identifier":"WTC-AC-01","charger_type":"Type2_AC","power_rating_kw":22,"booking_date":"2027-11-07","start_time":"14:00","end_time":"15:00","priority":"REGULAR","status":"CONFIRMED","energy_demanded_kwh":22},"notifications":{"status":"PROCESSED","channels":[{"channel":"EMAIL","status":"SKIPPED","error":"SMTP is not configured."},{"channel":"SMS","status":"SKIPPED","error":"SMS provider is not configured."}]}}}}},
+      "ConflictList200": {
+        "description":"Live conflict scan completed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type":"object",
+              "required":["status","data"],
+              "properties": {
+                "status":{"type":"string","example":"success"},
+                "data": {
+                  "type":"object",
+                  "required":["system_status","summary","conflicts"],
+                  "properties": {
+                    "system_status":{"type":"string","enum":["NOMINAL","WARNING","CRITICAL"]},
+                    "summary":{"type":"object","additionalProperties":{"type":"integer"}},
+                    "conflicts":{"type":"array","items":{"type":"object","properties":{"conflict_id":{"type":"string"},"category":{"type":"string","enum":["CHARGER_FAILURE","GRID_OVERLOAD","SCHEDULE_CONFLICT"]},"severity":{"type":"string"},"station_id":{"type":"integer","nullable":true},"charger_id":{"type":"integer","nullable":true},"affected_bookings":{"type":"array","items":{"type":"object","additionalProperties":true}}},"additionalProperties":true}}
+                  }
+                }
+              }
+            },
+            "examples": {
+              "noConflicts": {
+                "summary":"No active conflicts",
+                "value":{"status":"success","data":{"system_status":"NOMINAL","summary":{"total_conflicts":0,"critical_conflicts":0,"warning_conflicts":0,"faulty_chargers_count":0,"grid_overloads_count":0,"impacted_bookings_count":0,"double_bookings_count":0},"conflicts":[]}}
+              },
+              "chargerFault": {
+                "summary":"Fault with an affected charger",
+                "value":{"status":"success","data":{"system_status":"CRITICAL","summary":{"total_conflicts":1,"critical_conflicts":1,"warning_conflicts":0,"faulty_chargers_count":1,"grid_overloads_count":0,"impacted_bookings_count":0,"double_bookings_count":0},"conflicts":[{"conflict_id":"CONF-FLT-8","category":"CHARGER_FAILURE","conflict_type":"Hardware Fault","severity":"CRITICAL","station_id":3,"station_name":"Whitefield Tech Corridor Hub","charger_id":8,"charger_identifier":"WTC-AC-01","impacted_bookings_count":0,"impacted_bookings":[],"action_required":"MAINTENANCE_INSPECTION"}]}}
+              }
+            }
+          }
+        }
+      },
+      "Error400":{"description":"Invalid input or business validation failed.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"},"example":{"status":"error","message":"Required fields are missing.","missing_fields":["station_id"]}}}},
+      "Error401":{"description":"Authentication is required.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"},"example":{"status":"error","message":"Authentication required."}}}},
+      "Error403":{"description":"The current user is not authorized for this operation.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"},"example":{"status":"error","message":"Access denied."}}}},
+      "Error404":{"description":"A requested resource was not found.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"},"example":{"status":"error","message":"Resource not found."}}}},
+      "Error409":{"description":"A resource conflict, including slot overlap, unavailable charger, or capacity constraint.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"},"example":{"status":"conflict","message":"No available compatible chargers at the selected station."}}}},
+      "Error415":{"description":"The request body must use application/json.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"},"example":{"status":"error","message":"Content-Type must be application/json."}}}},
+      "Error500":{"description":"Unexpected server or database operation error.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"},"example":{"status":"error","message":"Internal server error."}}}},
+      "Error503":{"description":"The database connection is unavailable.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"},"example":{"status":"error","message":"Database is unavailable while creating the schedule."}}}},
+      "OpenApiJson200":{"description":"OpenAPI document as JSON.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OpenApiDocument"}}}},
+      "OpenApiYaml200":{"description":"OpenAPI document as YAML.","content":{"application/yaml":{"schema":{"$ref":"#/components/schemas/OpenApiDocument"}}}},
+      "DocsPage200":{"description":"Interactive API documentation page.","content":{"text/html":{"schema":{"type":"string"}}}}
+    }
+  }
+}

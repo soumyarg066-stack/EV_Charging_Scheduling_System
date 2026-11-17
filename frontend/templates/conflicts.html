@@ -1,0 +1,465 @@
+{% extends "base.html" %}
+
+{% block title %}Conflict Monitor - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Conflict Detection & Live Grid Monitoring (Engine 4){% endblock %}
+
+{% block content %}
+<!-- Engine 4 Control Header -->
+<div class="card card-custom p-3 mb-4 shadow-sm border-start border-4 border-danger">
+    <div class="d-flex flex-wrap align-items-center justify-content-between">
+        <div class="d-flex align-items-center">
+            <div class="bg-danger-subtle text-danger p-2 rounded me-3">
+                <i class="bi bi-shield-exclamation fs-3"></i>
+            </div>
+            <div>
+                <div class="d-flex align-items-center gap-2">
+                    <h6 class="fw-bold mb-0">Engine 4: Conflict Detection & Anomaly Scanner</h6>
+                    <span id="system-health-badge" class="badge bg-success-subtle text-success border border-success-subtle">
+                        <i class="bi bi-check-circle me-1"></i>SYSTEM NOMINAL
+                    </span>
+                </div>
+                <small class="text-muted">Continuously audits station transformer thresholds, hardware failures, and schedule collisions.</small>
+            </div>
+        </div>
+        <div class="mt-2 mt-md-0 d-flex gap-2">
+            <button class="btn btn-sm btn-outline-danger" id="btn-scan-conflicts" onclick="loadConflicts()">
+                <i class="bi bi-arrow-repeat me-1"></i>Run Diagnostic Scan
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#simulateFaultModal">
+                <i class="bi bi-tools me-1"></i>Simulate Fault
+            </button>
+            <button class="btn btn-sm btn-outline-warning text-dark" data-bs-toggle="modal" data-bs-target="#simulateOverloadModal">
+                <i class="bi bi-lightning-charge me-1"></i>Simulate Overload
+            </button>
+            <a href="/recovery" class="btn btn-sm btn-danger">
+                <i class="bi bi-magic me-1"></i>Auto-Recovery
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Alert Banner -->
+<div id="conflict-alert" class="alert d-none py-2 small" role="alert"></div>
+
+<!-- 1. Real-Time Conflict Metrics Cards -->
+<div class="row g-3 mb-4">
+    <!-- Active Hardware Failures -->
+    <div class="col-md-4">
+        <div class="stat-card border-danger">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <span class="small fw-semibold text-danger">CHARGER HARDWARE FAULTS</span>
+                    <h3 class="fw-bold my-1 text-danger" id="kpi-faults">0</h3>
+                    <span class="badge bg-danger-subtle text-danger small" id="kpi-faults-sub">0 Ports Offline</span>
+                </div>
+                <div class="stat-icon bg-danger-subtle text-danger">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                </div>
+            </div>
+            <div class="mt-2 pt-2 border-top small text-muted" id="kpi-faults-footer">
+                All chargers operating normally.
+            </div>
+        </div>
+    </div>
+
+    <!-- Double Booking Conflicts Blocked -->
+    <div class="col-md-4">
+        <div class="stat-card border-success">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <span class="small fw-semibold text-success">DOUBLE BOOKINGS PREVENTED</span>
+                    <h3 class="fw-bold my-1 text-success" id="kpi-double-bookings">0 Collisions</h3>
+                    <span class="badge bg-success-subtle text-success small">100% Integrity</span>
+                </div>
+                <div class="stat-icon bg-success-subtle text-success">
+                    <i class="bi bi-shield-check"></i>
+                </div>
+            </div>
+            <div class="mt-2 pt-2 border-top small text-muted">
+                Protected by <code>idx_charger_schedule</code> &amp; row locks
+            </div>
+        </div>
+    </div>
+
+    <!-- Grid Overload Alerts -->
+    <div class="col-md-4">
+        <div class="stat-card border-warning">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <span class="small fw-semibold text-warning">GRID OVERLOAD STATE</span>
+                    <h3 class="fw-bold my-1 text-warning" id="kpi-grid-overloads">0 Overloads</h3>
+                    <span class="badge bg-warning-subtle text-dark small" id="kpi-grid-sub">Transformer Safe</span>
+                </div>
+                <div class="stat-icon bg-warning-subtle text-warning">
+                    <i class="bi bi-lightning-charge-fill"></i>
+                </div>
+            </div>
+            <div class="mt-2 pt-2 border-top small text-muted" id="kpi-grid-footer">
+                Grid loads within capacity thresholds.
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 2. Detected Conflict Log Table -->
+<div class="card card-custom shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-list-check text-primary me-2"></i>Active Conflict Registry (API: <code>GET /conflicts</code>)</h6>
+            <small class="text-muted">Live diagnostic results from Engine 4 continuous scanner</small>
+        </div>
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Engine 4 Active</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase">
+                <tr>
+                    <th>Conflict ID</th>
+                    <th>Station &amp; Entity</th>
+                    <th>Conflict Category</th>
+                    <th>Severity</th>
+                    <th>Impact Summary</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="conflicts-tbody">
+                <tr>
+                    <td colspan="6" class="text-center py-4 text-muted">
+                        <div class="spinner-border spinner-border-sm text-primary me-1"></div> Running live conflict detection scan...
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 3. Recent Conflict Events from Audit Logs -->
+<div class="card card-custom shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <h6 class="fw-bold mb-0"><i class="bi bi-journal-text text-danger me-2"></i>Recent Conflict &amp; Fault Audit Trail</h6>
+        <small class="text-muted">Immutable events from <code>audit_logs</code></small>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>ID</th>
+                    <th>Event Type</th>
+                    <th>Severity</th>
+                    <th>Station / Entity</th>
+                    <th>Description</th>
+                    <th>Timestamp</th>
+                </tr>
+            </thead>
+            <tbody id="audit-tbody">
+                <tr>
+                    <td colspan="6" class="text-center py-3 text-muted">Loading audit events...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- MODAL 1: Simulate Charger Fault -->
+<div class="modal fade" id="simulateFaultModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>Simulate Charger Hardware Fault</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small">
+                <p class="text-muted">Simulate a sudden port hardware failure to test Engine 4 detection and Engine 4 auto-recovery.</p>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Select Charger Port</label>
+                    <select class="form-select" id="fault-charger-select">
+                        <option value="">Loading chargers...</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Fault Code</label>
+                    <select class="form-select" id="fault-code-select">
+                        <option value="ERR_COMM_TIMEOUT">ERR_COMM_TIMEOUT (Communication Lost)</option>
+                        <option value="ERR_OVERHEAT_CRIT">ERR_OVERHEAT_CRIT (Thermal Runaway Alert)</option>
+                        <option value="ERR_LATCH_MALFUNCTION">ERR_LATCH_MALFUNCTION (Connector Latch Jammed)</option>
+                        <option value="ERR_POWER_SUPPLY_LOSS">ERR_POWER_SUPPLY_LOSS (AC Converter Power Loss)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-danger fw-semibold" id="btn-submit-fault">Inject Hardware Fault</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: Simulate Grid Overload -->
+<div class="modal fade" id="simulateOverloadModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold text-warning text-dark"><i class="bi bi-lightning-charge-fill text-warning me-2"></i>Simulate Station Grid Overload</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small">
+                <p class="text-muted">Simulate transformer demand exceeding safe capacity at a station.</p>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Select Charging Station</label>
+                    <select class="form-select" id="overload-station-select">
+                        <option value="">Loading stations...</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Overload Margin (kW above max capacity)</label>
+                    <input type="number" class="form-control" id="overload-margin-kw" value="30.0" min="5" max="100">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold" id="btn-submit-overload">Inject Grid Overload</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const conflictAlert = document.getElementById("conflict-alert");
+const faultModal = new bootstrap.Modal(document.getElementById("simulateFaultModal"));
+const overloadModal = new bootstrap.Modal(document.getElementById("simulateOverloadModal"));
+
+function showAlert(message, type = "success") {
+    conflictAlert.className = `alert alert-${type} py-2 small d-block mb-3`;
+    conflictAlert.textContent = message;
+    setTimeout(() => conflictAlert.className = "alert d-none py-2 small", 4500);
+}
+
+// Load conflicts from API
+async function loadConflicts() {
+    const tbody = document.getElementById("conflicts-tbody");
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-1"></div> Scanning...</td></tr>`;
+
+    try {
+        const res = await ApiService.getConflicts();
+        const data = res.data || {};
+        const summary = data.summary || {};
+        const conflicts = data.conflicts || [];
+
+        // Update KPIs
+        document.getElementById("kpi-faults").textContent = summary.faulty_chargers_count || 0;
+        document.getElementById("kpi-faults-sub").textContent = `${summary.faulty_chargers_count || 0} Ports Offline`;
+
+        document.getElementById("kpi-double-bookings").textContent = `${summary.double_bookings_count || 0} Collisions`;
+        document.getElementById("kpi-grid-overloads").textContent = `${summary.grid_overloads_count || 0} Overloads`;
+
+        // Update System Health Badge
+        const healthBadge = document.getElementById("system-health-badge");
+        if (data.system_status === "CRITICAL") {
+            healthBadge.className = "badge bg-danger p-2";
+            healthBadge.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i>CRITICAL ANOMALIES DETECTED`;
+        } else if (data.system_status === "WARNING") {
+            healthBadge.className = "badge bg-warning text-dark p-2";
+            healthBadge.innerHTML = `<i class="bi bi-exclamation-circle me-1"></i>SYSTEM WARNINGS ACTIVE`;
+        } else {
+            healthBadge.className = "badge bg-success-subtle text-success border border-success-subtle p-2";
+            healthBadge.innerHTML = `<i class="bi bi-check-circle me-1"></i>SYSTEM NOMINAL`;
+        }
+
+        if (conflicts.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="6" class="text-center py-5 text-muted">
+                        <i class="bi bi-shield-check text-success fs-1 d-block mb-2"></i>
+                        <strong>No Active Conflicts Detected</strong>
+                        <div class="small">All chargers are operational, grid bounds are within safety limits, and no collisions exist.</div>
+                    </td>
+                </tr>`;
+            loadAuditLogs();
+            return;
+        }
+
+        tbody.innerHTML = "";
+        conflicts.forEach(c => {
+            const isCrit = c.severity === "CRITICAL";
+            const sevBadge = isCrit
+                ? '<span class="badge bg-danger p-1"><i class="bi bi-fire me-1"></i>CRITICAL</span>'
+                : '<span class="badge bg-warning text-dark p-1"><i class="bi bi-exclamation-triangle me-1"></i>WARNING</span>';
+
+            let actionBtn = "";
+            if (c.category === "CHARGER_FAILURE") {
+                actionBtn = `
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-sm btn-outline-success py-0" title="Restore Port" onclick="resolveFault(${c.charger_id})">
+                            <i class="bi bi-check2-circle me-1"></i>Restore
+                        </button>
+                        <a href="/recovery?charger_id=${c.charger_id}" class="btn btn-sm btn-danger py-0" title="Reschedule bookings">
+                            <i class="bi bi-magic me-1"></i>Auto-Recover
+                        </a>
+                    </div>`;
+            } else if (c.category === "GRID_OVERLOAD") {
+                actionBtn = `
+                    <button class="btn btn-sm btn-outline-warning text-dark py-0" onclick="resolveOverload(${c.station_id})">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Load
+                    </button>`;
+            } else {
+                actionBtn = `<span class="badge bg-secondary">Review</span>`;
+            }
+
+            const tr = document.createElement("tr");
+            tr.className = isCrit ? "table-danger" : "";
+            tr.innerHTML = `
+                <td><strong class="font-monospace">${c.conflict_id}</strong></td>
+                <td>
+                    <span class="fw-semibold">${c.station_name}</span><br>
+                    ${c.charger_identifier ? `<span class="badge bg-light text-dark border">${c.charger_identifier}</span>` : '<span class="text-muted">Grid Transformer</span>'}
+                </td>
+                <td><span class="badge bg-secondary-subtle text-dark border">${c.conflict_type}</span></td>
+                <td>${sevBadge}</td>
+                <td>${c.impact_summary}</td>
+                <td>${actionBtn}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        loadAuditLogs();
+
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">Error loading conflicts: ${err.message}</td></tr>`;
+    }
+}
+
+// Load recent audit logs
+async function loadAuditLogs() {
+    const tbody = document.getElementById("audit-tbody");
+    try {
+        const res = await ApiService.getConflictAuditLogs(10);
+        const logs = res.logs || [];
+
+        if (logs.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center py-3 text-muted">No recent conflict events recorded.</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = "";
+        logs.forEach(l => {
+            const sevClass = l.severity === "CRITICAL" ? "badge bg-danger" : (l.severity === "WARNING" ? "badge bg-warning text-dark" : "badge bg-info text-dark");
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td class="font-monospace">${l.id}</td>
+                <td><span class="badge bg-light text-dark border">${l.event_type}</span></td>
+                <td><span class="${sevClass}">${l.severity}</span></td>
+                <td>${l.station_name || '-'}${l.charger_identifier ? ' / ' + l.charger_identifier : ''}</td>
+                <td>${l.description}</td>
+                <td class="text-muted small">${l.created_at}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-2">Error loading audit logs: ${err.message}</td></tr>`;
+    }
+}
+
+// Resolve Fault
+async function resolveFault(chargerId) {
+    try {
+        const res = await ApiService.resolveFault(chargerId);
+        showAlert(res.message, "success");
+        loadConflicts();
+    } catch (err) {
+        showAlert(err.message, "danger");
+    }
+}
+
+// Resolve Overload
+async function resolveOverload(stationId) {
+    try {
+        const res = await ApiService.resolveOverload(stationId, 0.0);
+        showAlert(res.message, "success");
+        loadConflicts();
+    } catch (err) {
+        showAlert(err.message, "danger");
+    }
+}
+
+// Populate modal selectors
+async function initModalSelectors() {
+    try {
+        const chSelect = document.getElementById("fault-charger-select");
+        const stSelect = document.getElementById("overload-station-select");
+
+        const stRes = await ApiService.getStations();
+        const stations = stRes.stations || [];
+
+        stSelect.innerHTML = "";
+        chSelect.innerHTML = "";
+
+        for (const s of stations) {
+            const opt = document.createElement("option");
+            opt.value = s.id;
+            opt.textContent = `${s.station_name} (Max: ${s.max_grid_capacity_kw} kW, Load: ${s.current_load_kw} kW)`;
+            stSelect.appendChild(opt);
+
+            // Fetch chargers at station
+            const chRes = await ApiService.getStationChargers(s.id);
+            (chRes.chargers || []).forEach(c => {
+                const cOpt = document.createElement("option");
+                cOpt.value = c.id;
+                cOpt.textContent = `${s.station_name} -> ${c.charger_identifier} (${c.charger_type}, ${c.power_rating_kw} kW) [${c.status}]`;
+                chSelect.appendChild(cOpt);
+            });
+        }
+
+    } catch (err) {
+        console.error("Error populating modal selectors:", err);
+    }
+}
+
+// Submit Simulated Fault
+document.getElementById("btn-submit-fault")?.addEventListener("click", async () => {
+    const chId = document.getElementById("fault-charger-select").value;
+    const fCode = document.getElementById("fault-code-select").value;
+
+    if (!chId) {
+        alert("Please select a charger port.");
+        return;
+    }
+
+    try {
+        const res = await ApiService.simulateFault({ charger_id: chId, fault_code: fCode });
+        faultModal.hide();
+        showAlert(res.message, "danger");
+        loadConflicts();
+    } catch (err) {
+        alert(err.message);
+    }
+});
+
+// Submit Simulated Overload
+document.getElementById("btn-submit-overload")?.addEventListener("click", async () => {
+    const sId = document.getElementById("overload-station-select").value;
+    const margin = document.getElementById("overload-margin-kw").value;
+
+    if (!sId) {
+        alert("Please select a charging station.");
+        return;
+    }
+
+    try {
+        const res = await ApiService.simulateOverload({ station_id: sId, overload_kw: margin });
+        overloadModal.hide();
+        showAlert(res.message, "warning");
+        loadConflicts();
+    } catch (err) {
+        alert(err.message);
+    }
+});
+
+document.addEventListener("DOMContentLoaded", () => {
+    loadConflicts();
+    initModalSelectors();
+});
+</script>
+{% endblock %}

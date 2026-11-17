@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+
+{% block title %}Charging Stations - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Charging Station Network Hubs{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+    <div>
+        <h5 class="fw-bold mb-0">Charging Station Network</h5>
+        <small class="text-muted">Live grid capacity watching and station operational statuses from MySQL</small>
+    </div>
+    <div class="d-flex gap-2 mt-2 mt-sm-0">
+        <a href="/chargers" class="btn btn-outline-primary btn-sm"><i class="bi bi-grid-3x3-gap me-1"></i>All Chargers</a>
+        {% if session.get('user_role') == 'ADMIN' %}
+        <button class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addStationModal">
+            <i class="bi bi-plus-circle me-1"></i>Add Station
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Alert banner -->
+<div id="station-alert" class="alert d-none py-2 small" role="alert"></div>
+
+<!-- Stations Grid Container -->
+<div class="row g-4" id="stations-container">
+    <div class="col-12 text-center py-5" id="stations-loading">
+        <div class="spinner-border text-primary" role="status"></div>
+        <div class="small text-muted mt-2">Loading station network data from MySQL...</div>
+    </div>
+</div>
+
+<!-- ================= ADD STATION MODAL (ADMIN ONLY) ================= -->
+{% if session.get('user_role') == 'ADMIN' %}
+<div class="modal fade" id="addStationModal" tabindex="-1" aria-labelledby="addStationModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="addStationModalLabel"><i class="bi bi-plus-circle text-primary me-2"></i>Add Charging Station</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="add-station-form">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Station Name</label>
+                        <input type="text" class="form-control" id="add-station-name" placeholder="e.g. Whitefield Tech Park Hub" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Physical Location / Address</label>
+                        <input type="text" class="form-control" id="add-station-location" placeholder="e.g. ITPL Main Road, Bangalore" required>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Latitude</label>
+                            <input type="number" step="0.0000001" class="form-control" id="add-station-lat" placeholder="12.9845">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Longitude</label>
+                            <input type="number" step="0.0000001" class="form-control" id="add-station-lng" placeholder="77.7289">
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Max Grid Capacity (kW)</label>
+                            <input type="number" step="1" min="10" max="5000" class="form-control" id="add-station-capacity" value="150" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Operational Status</label>
+                            <select class="form-select" id="add-station-status">
+                                <option value="ACTIVE" selected>ACTIVE</option>
+                                <option value="MAINTENANCE">MAINTENANCE</option>
+                                <option value="OFFLINE">OFFLINE</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="btn-save-station">Create Station</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ================= EDIT STATION MODAL (ADMIN ONLY) ================= -->
+<div class="modal fade" id="editStationModal" tabindex="-1" aria-labelledby="editStationModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="editStationModalLabel"><i class="bi bi-pencil-square text-primary me-2"></i>Edit Station Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="edit-station-form">
+                <input type="hidden" id="edit-station-id">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Station Name</label>
+                        <input type="text" class="form-control" id="edit-station-name" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Physical Location</label>
+                        <input type="text" class="form-control" id="edit-station-location" required>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Latitude</label>
+                            <input type="number" step="0.0000001" class="form-control" id="edit-station-lat">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Longitude</label>
+                            <input type="number" step="0.0000001" class="form-control" id="edit-station-lng">
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Max Grid Capacity (kW)</label>
+                            <input type="number" step="1" min="10" max="5000" class="form-control" id="edit-station-capacity" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Status</label>
+                            <select class="form-select" id="edit-station-status">
+                                <option value="ACTIVE">ACTIVE</option>
+                                <option value="OVERLOADED">OVERLOADED</option>
+                                <option value="MAINTENANCE">MAINTENANCE</option>
+                                <option value="OFFLINE">OFFLINE</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="btn-update-station">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const isAdmin = {{ 'true' if session.get('user_role') == 'ADMIN' else 'false' }};
+const stationsContainer = document.getElementById("stations-container");
+const stationAlert = document.getElementById("station-alert");
+
+// Load and render all stations dynamically from MySQL
+async function loadStations() {
+    try {
+        const res = await ApiService.getStations();
+        stationsContainer.innerHTML = "";
+
+        if (!res.stations || res.stations.length === 0) {
+            stationsContainer.innerHTML = `
+                <div class="col-12 text-center py-5">
+                    <i class="bi bi-geo-alt text-muted fs-1 mb-2"></i>
+                    <h5 class="fw-semibold">No Stations Found</h5>
+                    <p class="text-muted small">No charging hubs currently exist in the database.</p>
+                </div>`;
+            return;
+        }
+
+        res.stations.forEach(s => {
+            const loadPct = s.max_grid_capacity_kw > 0 ? ((s.current_load_kw / s.max_grid_capacity_kw) * 100).toFixed(1) : 0;
+            const statusClass = s.status === "ACTIVE" ? "status-available" : (s.status === "OVERLOADED" ? "status-occupied" : "status-faulty");
+            
+            const editBtn = isAdmin ? `
+                <button class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="openEditModal(${s.id})">
+                    <i class="bi bi-pencil me-1"></i>Edit
+                </button>` : "";
+
+            const col = document.createElement("div");
+            col.className = "col-lg-6";
+            col.innerHTML = `
+                <div class="card card-custom h-100 shadow-sm border-top border-4 ${s.status === 'ACTIVE' ? 'border-primary' : 'border-danger'}">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-start mb-3">
+                            <div>
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle mb-2">Station #${s.id}</span>
+                                <h4 class="fw-bold mb-1">${s.station_name}</h4>
+                                <p class="text-muted small mb-0"><i class="bi bi-geo-alt-fill text-danger me-1"></i>${s.location}</p>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge ${statusClass} fs-6">${s.status}</span>
+                                ${editBtn}
+                            </div>
+                        </div>
+
+                        <!-- Grid Capacity Progress -->
+                        <div class="bg-light p-3 rounded-3 mb-3 border">
+                            <div class="d-flex justify-content-between small fw-semibold mb-1">
+                                <span>Current Grid Load Consumption</span>
+                                <span class="text-primary fw-bold">${s.current_load_kw.toFixed(2)} kW / ${s.max_grid_capacity_kw.toFixed(2)} kW (${loadPct}%)</span>
+                            </div>
+                            <div class="progress" style="height: 10px;">
+                                <div class="progress-bar ${loadPct > 85 ? 'bg-danger' : 'bg-primary'}" style="width: ${Math.min(loadPct, 100)}%;"></div>
+                            </div>
+                            <div class="small text-muted mt-2 d-flex justify-content-between">
+                                <span>Total Limit: <strong>${s.max_grid_capacity_kw.toFixed(2)} kW</strong></span>
+                                <span>Available Buffer: <strong>${Math.max(0, s.max_grid_capacity_kw - s.current_load_kw).toFixed(2)} kW</strong></span>
+                            </div>
+                        </div>
+
+                        <!-- Charger Count Matrix -->
+                        <div class="row g-2 text-center small mb-3">
+                            <div class="col-3">
+                                <div class="p-2 border rounded bg-white">
+                                    <span class="text-muted d-block" style="font-size:0.75rem;">Total</span>
+                                    <strong class="text-dark fs-6">${s.total_chargers}</strong>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="p-2 border rounded bg-white">
+                                    <span class="text-muted d-block" style="font-size:0.75rem;">Available</span>
+                                    <strong class="text-success fs-6">${s.available_chargers}</strong>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="p-2 border rounded bg-white">
+                                    <span class="text-muted d-block" style="font-size:0.75rem;">Occupied</span>
+                                    <strong class="text-warning fs-6">${s.occupied_chargers}</strong>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="p-2 border rounded bg-white">
+                                    <span class="text-muted d-block" style="font-size:0.75rem;">Faulty</span>
+                                    <strong class="text-danger fs-6">${s.faulty_chargers}</strong>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center pt-3 border-top">
+                            <span class="small text-muted font-monospace">
+                                <i class="bi bi-pin-map me-1"></i>${s.latitude ? s.latitude.toFixed(4) + '° N, ' + s.longitude.toFixed(4) + '° E' : 'GPS Unset'}
+                            </span>
+                            <div class="d-flex gap-2">
+                                <a href="/chargers?station_id=${s.id}" class="btn btn-sm btn-outline-secondary">View Chargers (${s.total_chargers})</a>
+                                <a href="/book?station_id=${s.id}" class="btn btn-sm btn-primary">Book Here</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+            stationsContainer.appendChild(col);
+        });
+
+    } catch (err) {
+        stationsContainer.innerHTML = `<div class="col-12 alert alert-danger">Error loading stations: ${err.message}</div>`;
+    }
+}
+
+// Add Station Form handler (Admin)
+document.getElementById("add-station-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-save-station");
+    btn.disabled = true;
+
+    try {
+        await ApiService.createStation({
+            station_name: document.getElementById("add-station-name").value.trim(),
+            location: document.getElementById("add-station-location").value.trim(),
+            latitude: document.getElementById("add-station-lat").value,
+            longitude: document.getElementById("add-station-lng").value,
+            max_grid_capacity_kw: document.getElementById("add-station-capacity").value,
+            status: document.getElementById("add-station-status").value
+        });
+
+        const modal = bootstrap.Modal.getInstance(document.getElementById("addStationModal"));
+        modal.hide();
+        document.getElementById("add-station-form").reset();
+        
+        stationAlert.className = "alert alert-success py-2 small d-block";
+        stationAlert.textContent = "New station created successfully in MySQL!";
+        setTimeout(() => stationAlert.className = "alert d-none", 4000);
+        
+        loadStations();
+    } catch (err) {
+        alert(err.message || "Failed to create station.");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// Edit Modal Loader (Admin)
+async function openEditModal(stationId) {
+    try {
+        const res = await ApiService.getStationById(stationId);
+        const s = res.station;
+        document.getElementById("edit-station-id").value = s.id;
+        document.getElementById("edit-station-name").value = s.station_name;
+        document.getElementById("edit-station-location").value = s.location;
+        document.getElementById("edit-station-lat").value = s.latitude || "";
+        document.getElementById("edit-station-lng").value = s.longitude || "";
+        document.getElementById("edit-station-capacity").value = s.max_grid_capacity_kw;
+        document.getElementById("edit-station-status").value = s.status;
+
+        const modal = new bootstrap.Modal(document.getElementById("editStationModal"));
+        modal.show();
+    } catch (err) {
+        alert("Failed to load station details: " + err.message);
+    }
+}
+
+// Update Station Handler (Admin)
+document.getElementById("edit-station-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("edit-station-id").value;
+    const btn = document.getElementById("btn-update-station");
+    btn.disabled = true;
+
+    try {
+        await ApiService.updateStation(id, {
+            station_name: document.getElementById("edit-station-name").value.trim(),
+            location: document.getElementById("edit-station-location").value.trim(),
+            latitude: document.getElementById("edit-station-lat").value,
+            longitude: document.getElementById("edit-station-lng").value,
+            max_grid_capacity_kw: document.getElementById("edit-station-capacity").value,
+            status: document.getElementById("edit-station-status").value
+        });
+
+        const modal = bootstrap.Modal.getInstance(document.getElementById("editStationModal"));
+        modal.hide();
+        
+        stationAlert.className = "alert alert-success py-2 small d-block";
+        stationAlert.textContent = `Station #${id} updated successfully!`;
+        setTimeout(() => stationAlert.className = "alert d-none", 4000);
+
+        loadStations();
+    } catch (err) {
+        alert(err.message || "Failed to update station.");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+document.addEventListener("DOMContentLoaded", loadStations);
+</script>
+{% endblock %}

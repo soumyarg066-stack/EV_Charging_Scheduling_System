@@ -1,0 +1,200 @@
+/* =====================================================================
+   EV CHARGING SCHEDULING SYSTEM - STYLESHEET
+   Lightweight, Modern, Responsive Design
+   ===================================================================== */
+
+:root {
+    --primary-color: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-subtle: #eff6ff;
+    --success-color: #10b981;
+    --success-subtle: #ecfdf5;
+    --warning-color: #f59e0b;
+    --warning-subtle: #fffbeb;
+    --danger-color: #ef4444;
+    --danger-subtle: #fef2f2;
+    --dark-bg: #111827;
+    --sidebar-bg: #1f2937;
+    --sidebar-active: #374151;
+    --text-muted: #6b7280;
+    --border-color: #e5e7eb;
+    --card-bg: #ffffff;
+    --body-bg: #f9fafb;
+}
+
+body {
+    background-color: var(--body-bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: #1f2937;
+    min-height: 100vh;
+}
+
+/* ---------------- Sidebar Navigation ---------------- */
+#sidebar {
+    width: 260px;
+    background-color: var(--sidebar-bg);
+    min-height: 100vh;
+    transition: all 0.3s ease;
+    z-index: 1040;
+}
+
+#sidebar .nav-link {
+    color: #9ca3af;
+    font-size: 0.9rem;
+    padding: 0.65rem 1rem;
+    border-radius: 0.5rem;
+    margin: 0.15rem 0.5rem;
+    display: flex;
+    align-items: center;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+#sidebar .nav-link i {
+    font-size: 1.15rem;
+    width: 1.75rem;
+}
+
+#sidebar .nav-link:hover,
+#sidebar .nav-link.active {
+    background-color: var(--sidebar-active);
+    color: #ffffff;
+}
+
+#sidebar .sidebar-heading {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05rem;
+    color: #6b7280;
+    padding: 0.75rem 1.25rem 0.25rem;
+}
+
+/* ---------------- Main Content Layout ---------------- */
+#main-wrapper {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.top-navbar {
+    background-color: #ffffff;
+    border-bottom: 1px solid var(--border-color);
+    padding: 0.75rem 1.5rem;
+}
+
+.content-container {
+    padding: 1.75rem;
+    flex: 1;
+}
+
+/* ---------------- Cards & UI Components ---------------- */
+.stat-card {
+    background-color: var(--card-bg);
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-color);
+    padding: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.stat-card .stat-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 0.65rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+}
+
+.card-custom {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.card-custom .card-header {
+    background-color: #ffffff;
+    border-bottom: 1px solid var(--border-color);
+    padding: 1rem 1.25rem;
+    font-weight: 600;
+}
+
+/* ---------------- Status Badges & Colors ---------------- */
+/* Green = Available */
+.status-available {
+    background-color: var(--success-subtle);
+    color: var(--success-color);
+    border: 1px solid #a7f3d0;
+}
+
+/* Orange = Occupied / Warning */
+.status-occupied {
+    background-color: var(--warning-subtle);
+    color: #b45309;
+    border: 1px solid #fde68a;
+}
+
+/* Red = Faulty / Critical */
+.status-faulty {
+    background-color: var(--danger-subtle);
+    color: var(--danger-color);
+    border: 1px solid #fecaca;
+}
+
+/* Blue / Gray = Pending or Maintenance */
+.status-maintenance {
+    background-color: #f3f4f6;
+    color: #4b5563;
+    border: 1px solid #e5e7eb;
+}
+
+/* ---------------- Charger Grid Slots ---------------- */
+.charger-tile {
+    border-radius: 0.75rem;
+    border: 2px solid transparent;
+    padding: 1.25rem;
+    background-color: #ffffff;
+    transition: all 0.2s ease;
+}
+
+.charger-tile.available {
+    border-color: #10b981;
+    background-color: #f0fdf4;
+}
+
+.charger-tile.occupied {
+    border-color: #f59e0b;
+    background-color: #fffbeb;
+}
+
+.charger-tile.faulty {
+    border-color: #ef4444;
+    background-color: #fef2f2;
+}
+
+/* ---------------- Engine Integration Tag ---------------- */
+.engine-tag {
+    font-size: 0.75rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: 2rem;
+    font-weight: 600;
+}
+
+/* Responsive sidebar drawer for mobile */
+@media (max-width: 991.98px) {
+    #sidebar {
+        margin-left: -260px;
+        position: fixed;
+    }
+    #sidebar.show {
+        margin-left: 0;
+    }
+}

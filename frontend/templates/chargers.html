@@ -1,0 +1,371 @@
+{% extends "base.html" %}
+
+{% block title %}Charger Availability - EV Charging Scheduling System{% endblock %}
+{% block page_title %}Hardware Charger Availability Matrix{% endblock %}
+
+{% block content %}
+<!-- Top Header & Action Bar -->
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+    <div>
+        <h5 class="fw-bold mb-0">Hardware Charging Ports</h5>
+        <small class="text-muted">Real-time charger condition, power tiers, and connector standards from MySQL</small>
+    </div>
+    <div class="d-flex gap-2 mt-2 mt-sm-0">
+        <a href="/stations" class="btn btn-outline-primary btn-sm"><i class="bi bi-geo-alt me-1"></i>View Stations</a>
+        {% if session.get('user_role') == 'ADMIN' %}
+        <button class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addChargerModal">
+            <i class="bi bi-plus-circle me-1"></i>Add Charger
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Alert banner -->
+<div id="charger-alert" class="alert d-none py-2 small" role="alert"></div>
+
+<!-- Filter & Status Bar -->
+<div class="card card-custom p-3 mb-4 shadow-sm">
+    <div class="row g-3 align-items-center">
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Filter by Station</label>
+            <select class="form-select form-select-sm" id="filter-station">
+                <option value="ALL" selected>All Stations</option>
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold mb-1">Connector Standard</label>
+            <select class="form-select form-select-sm" id="filter-type">
+                <option value="ALL" selected>All Connector Types</option>
+                <option value="CCS2_DC">CCS2 (DC Fast)</option>
+                <option value="Type2_AC">Type 2 (AC Medium)</option>
+                <option value="CHAdeMO_DC">CHAdeMO (DC Fast)</option>
+                <option value="GB_T">GB/T</option>
+            </select>
+        </div>
+        <div class="col-md-4 d-flex gap-2 justify-content-md-end mt-md-4">
+            <span class="badge status-available p-2"><i class="bi bi-circle-fill me-1"></i>Available</span>
+            <span class="badge status-occupied p-2"><i class="bi bi-circle-fill me-1"></i>Occupied</span>
+            <span class="badge status-faulty p-2"><i class="bi bi-circle-fill me-1"></i>Faulty</span>
+            <span class="badge status-maintenance p-2"><i class="bi bi-circle-fill me-1"></i>Maint</span>
+        </div>
+    </div>
+</div>
+
+<!-- Chargers Dynamic Grid -->
+<div class="row g-3" id="chargers-container">
+    <div class="col-12 text-center py-5" id="chargers-loading">
+        <div class="spinner-border text-primary" role="status"></div>
+        <div class="small text-muted mt-2">Loading chargers from MySQL...</div>
+    </div>
+</div>
+
+<!-- ================= ADD CHARGER MODAL (ADMIN ONLY) ================= -->
+{% if session.get('user_role') == 'ADMIN' %}
+<div class="modal fade" id="addChargerModal" tabindex="-1" aria-labelledby="addChargerModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="addChargerModalLabel"><i class="bi bi-plus-circle text-primary me-2"></i>Add Charger Unit</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="add-charger-form">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Target Station</label>
+                        <select class="form-select" id="add-charger-station" required>
+                            <!-- Populated dynamically via JS -->
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Charger Identifier (Port Code)</label>
+                        <input type="text" class="form-control text-uppercase" id="add-charger-id" placeholder="e.g. CGH-CCS-05" required>
+                        <div class="form-text small">Must be unique per station hub.</div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Connector Type</label>
+                            <select class="form-select" id="add-charger-type" required>
+                                <option value="CCS2_DC" selected>CCS2 (DC Fast)</option>
+                                <option value="Type2_AC">Type 2 (AC Medium)</option>
+                                <option value="CHAdeMO_DC">CHAdeMO (DC Fast)</option>
+                                <option value="GB_T">GB/T Standard</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Power Rating (kW)</label>
+                            <input type="number" step="0.5" min="3" max="350" class="form-control" id="add-charger-power" value="60" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Initial Status</label>
+                        <select class="form-select" id="add-charger-status">
+                            <option value="AVAILABLE" selected>AVAILABLE</option>
+                            <option value="OCCUPIED">OCCUPIED</option>
+                            <option value="FAULTY">FAULTY</option>
+                            <option value="MAINTENANCE">MAINTENANCE</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="btn-save-charger">Install Charger</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ================= EDIT CHARGER / STATUS MODAL (ADMIN ONLY) ================= -->
+<div class="modal fade" id="editChargerModal" tabindex="-1" aria-labelledby="editChargerModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="editChargerModalLabel"><i class="bi bi-pencil-square text-primary me-2"></i>Update Charger / Modify Status</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="edit-charger-form">
+                <input type="hidden" id="edit-charger-num">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Charger Identifier</label>
+                        <input type="text" class="form-control text-uppercase" id="edit-charger-identifier" required>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Connector Type</label>
+                            <select class="form-select" id="edit-charger-type" required>
+                                <option value="CCS2_DC">CCS2 (DC Fast)</option>
+                                <option value="Type2_AC">Type 2 (AC Medium)</option>
+                                <option value="CHAdeMO_DC">CHAdeMO (DC Fast)</option>
+                                <option value="GB_T">GB/T Standard</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Power Rating (kW)</label>
+                            <input type="number" step="0.5" min="3" max="350" class="form-control" id="edit-charger-power" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Operational Status</label>
+                        <select class="form-select" id="edit-charger-status">
+                            <option value="AVAILABLE">AVAILABLE (Ready for allocation)</option>
+                            <option value="OCCUPIED">OCCUPIED (Charging in progress)</option>
+                            <option value="FAULTY">FAULTY (Hardware timeout/error)</option>
+                            <option value="MAINTENANCE">MAINTENANCE (Offline service)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm" id="btn-update-charger">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const isAdmin = {{ 'true' if session.get('user_role') == 'ADMIN' else 'false' }};
+const chargersContainer = document.getElementById("chargers-container");
+const filterStation = document.getElementById("filter-station");
+const filterType = document.getElementById("filter-type");
+const chargerAlert = document.getElementById("charger-alert");
+
+let allChargers = [];
+
+// Load stations into filter dropdown and modal selector
+async function loadStationOptions() {
+    try {
+        const res = await ApiService.getStations();
+        const addStationSelect = document.getElementById("add-charger-station");
+
+        res.stations.forEach(s => {
+            const opt = document.createElement("option");
+            opt.value = s.id;
+            opt.textContent = `${s.station_name} (#${s.id})`;
+            filterStation.appendChild(opt);
+
+            if (addStationSelect) {
+                const addOpt = document.createElement("option");
+                addOpt.value = s.id;
+                addOpt.textContent = `${s.station_name} (#${s.id})`;
+                addStationSelect.appendChild(addOpt);
+            }
+        });
+
+        // Check if URL has station_id query param
+        const urlParams = new URLSearchParams(window.location.search);
+        const preselectStation = urlParams.get("station_id");
+        if (preselectStation) {
+            filterStation.value = preselectStation;
+        }
+    } catch (err) {
+        console.error("Failed to load stations:", err);
+    }
+}
+
+// Load chargers from MySQL API
+async function loadChargers() {
+    try {
+        const res = await ApiService.getChargers();
+        allChargers = res.chargers || [];
+        renderChargers();
+    } catch (err) {
+        chargersContainer.innerHTML = `<div class="col-12 alert alert-danger">Error loading chargers: ${err.message}</div>`;
+    }
+}
+
+// Render charger cards based on active filters
+function renderChargers() {
+    const sFilter = filterStation.value;
+    const tFilter = filterType.value;
+
+    const filtered = allChargers.filter(c => {
+        const matchS = sFilter === "ALL" || c.station_id.toString() === sFilter;
+        const matchT = tFilter === "ALL" || c.charger_type === tFilter;
+        return matchS && matchT;
+    });
+
+    chargersContainer.innerHTML = "";
+
+    if (filtered.length === 0) {
+        chargersContainer.innerHTML = `
+            <div class="col-12 text-center py-5">
+                <i class="bi bi-lightning text-muted fs-1 mb-2"></i>
+                <h5 class="fw-semibold">No Matching Chargers</h5>
+                <p class="text-muted small">No chargers found matching your filter criteria.</p>
+            </div>`;
+        return;
+    }
+
+    filtered.forEach(c => {
+        const tileClass = c.status === "AVAILABLE" ? "available" : (c.status === "OCCUPIED" ? "occupied" : (c.status === "FAULTY" ? "faulty" : "status-maintenance"));
+        const badgeClass = c.status === "AVAILABLE" ? "status-available" : (c.status === "OCCUPIED" ? "status-occupied" : (c.status === "FAULTY" ? "status-faulty" : "status-maintenance"));
+        
+        const actionBtn = c.status === "AVAILABLE"
+            ? `<a href="/book?station_id=${c.station_id}&charger_id=${c.id}" class="btn btn-sm btn-success w-100 fw-semibold"><i class="bi bi-calendar-check me-1"></i>Allocate Slot</a>`
+            : (c.status === "OCCUPIED"
+                ? `<div class="p-2 bg-light rounded text-center small text-muted"><i class="bi bi-hourglass-split me-1"></i>In Active Session</div>`
+                : `<div class="p-2 bg-danger-subtle border border-danger-subtle rounded text-center small text-danger fw-semibold"><i class="bi bi-exclamation-triangle-fill me-1"></i>${c.status}</div>`);
+
+        const adminEditBtn = isAdmin ? `
+            <button class="btn btn-xs btn-outline-secondary btn-sm py-0 mt-2 w-100" onclick="openEditChargerModal(${c.id})">
+                <i class="bi bi-gear me-1"></i>Manage Port
+            </button>` : "";
+
+        const col = document.createElement("div");
+        col.className = "col-md-6 col-lg-4";
+        col.innerHTML = `
+            <div class="charger-tile ${tileClass} shadow-sm h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="font-monospace fw-bold text-dark fs-5">${c.charger_identifier}</span>
+                        <span class="badge ${badgeClass} fw-bold">${c.status}</span>
+                    </div>
+                    <div class="small text-muted mb-2"><i class="bi bi-geo-alt me-1"></i>${c.station_name}</div>
+                    <div class="d-flex justify-content-between align-items-center bg-white p-2 rounded border mb-3">
+                        <span class="badge bg-primary-subtle text-primary">${c.charger_type}</span>
+                        <strong class="text-dark"><i class="bi bi-lightning-fill text-warning me-1"></i>${c.power_rating_kw.toFixed(1)} kW</strong>
+                    </div>
+                </div>
+                <div>
+                    ${actionBtn}
+                    ${adminEditBtn}
+                </div>
+            </div>`;
+        chargersContainer.appendChild(col);
+    });
+}
+
+// Filter listeners
+filterStation.addEventListener("change", renderChargers);
+filterType.addEventListener("change", renderChargers);
+
+// Add Charger Handler (Admin)
+document.getElementById("add-charger-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btn-save-charger");
+    btn.disabled = true;
+
+    try {
+        await ApiService.createCharger({
+            station_id: document.getElementById("add-charger-station").value,
+            charger_identifier: document.getElementById("add-charger-id").value.trim().toUpperCase(),
+            charger_type: document.getElementById("add-charger-type").value,
+            power_rating_kw: document.getElementById("add-charger-power").value,
+            status: document.getElementById("add-charger-status").value
+        });
+
+        const modal = bootstrap.Modal.getInstance(document.getElementById("addChargerModal"));
+        modal.hide();
+        document.getElementById("add-charger-form").reset();
+
+        chargerAlert.className = "alert alert-success py-2 small d-block";
+        chargerAlert.textContent = "New charger registered successfully in MySQL!";
+        setTimeout(() => chargerAlert.className = "alert d-none", 4000);
+
+        loadChargers();
+    } catch (err) {
+        alert(err.message || "Failed to create charger.");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// Open Edit Charger Modal (Admin)
+async function openEditChargerModal(chargerId) {
+    try {
+        const res = await ApiService.getChargerById(chargerId);
+        const c = res.charger;
+        document.getElementById("edit-charger-num").value = c.id;
+        document.getElementById("edit-charger-identifier").value = c.charger_identifier;
+        document.getElementById("edit-charger-type").value = c.charger_type;
+        document.getElementById("edit-charger-power").value = c.power_rating_kw;
+        document.getElementById("edit-charger-status").value = c.status;
+
+        const modal = new bootstrap.Modal(document.getElementById("editChargerModal"));
+        modal.show();
+    } catch (err) {
+        alert("Failed to load charger: " + err.message);
+    }
+}
+
+// Update Charger Handler (Admin)
+document.getElementById("edit-charger-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("edit-charger-num").value;
+    const btn = document.getElementById("btn-update-charger");
+    btn.disabled = true;
+
+    try {
+        await ApiService.updateCharger(id, {
+            charger_identifier: document.getElementById("edit-charger-identifier").value.trim().toUpperCase(),
+            charger_type: document.getElementById("edit-charger-type").value,
+            power_rating_kw: document.getElementById("edit-charger-power").value,
+            status: document.getElementById("edit-charger-status").value
+        });
+
+        const modal = bootstrap.Modal.getInstance(document.getElementById("editChargerModal"));
+        modal.hide();
+
+        chargerAlert.className = "alert alert-success py-2 small d-block";
+        chargerAlert.textContent = `Charger #${id} updated successfully!`;
+        setTimeout(() => chargerAlert.className = "alert d-none", 4000);
+
+        loadChargers();
+    } catch (err) {
+        alert(err.message || "Failed to update charger.");
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+document.addEventListener("DOMContentLoaded", async () => {
+    await loadStationOptions();
+    await loadChargers();
+});
+</script>
+{% endblock %}
