@@ -88,7 +88,7 @@ def admin_required(f):
                     "status": "error",
                     "message": "Authentication required."
                 }), 401
-            return redirect(url_for("page_bp.login_page", next=request.path))
+            return redirect(url_for("page_bp.admin_login_page", next=request.path))
 
         try:
             role = _load_current_user_role()

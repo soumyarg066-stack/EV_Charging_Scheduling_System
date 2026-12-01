@@ -1,9 +1,12 @@
 import os
 import secrets
 
+from dotenv import load_dotenv
 from werkzeug.security import generate_password_hash
 
 from backend.database import get_db_connection
+
+load_dotenv()
 
 
 LEGACY_SEED_ADMIN_EMAIL = "admin@evsystem.com"

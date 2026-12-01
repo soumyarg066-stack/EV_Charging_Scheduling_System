@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, session, redirect, url_for
+from flask import Blueprint, render_template, session, redirect, url_for, request
 from backend.auth_utils import login_required, admin_required
 
 page_bp = Blueprint("page_bp", __name__)
@@ -8,15 +8,25 @@ def index():
     """System overview and architecture landing page."""
     return render_template("index.html")
 
-@page_bp.route("/login", methods=["GET"])
-def login_page():
-    """User authentication page."""
-    # Redirect already logged-in users to their dashboard
+@page_bp.route("/admin/login", methods=["GET"])
+def admin_login_page():
+    """Dedicated Admin Portal authentication page."""
     if "user_id" in session:
         if session.get("user_role") == "ADMIN":
             return redirect(url_for("page_bp.admin_dashboard"))
         return redirect(url_for("page_bp.user_dashboard"))
-    return render_template("login.html")
+    return render_template("login.html", portal="admin")
+
+@page_bp.route("/login", methods=["GET"])
+def login_page():
+    """User authentication page with role portal selection."""
+    portal = request.args.get("portal", request.args.get("role", "driver")).lower()
+    # Redirect already logged-in users to their respective dashboard
+    if "user_id" in session:
+        if session.get("user_role") == "ADMIN":
+            return redirect(url_for("page_bp.admin_dashboard"))
+        return redirect(url_for("page_bp.user_dashboard"))
+    return render_template("login.html", portal=portal)
 
 @page_bp.route("/register", methods=["GET"])
 def register_page():
@@ -35,7 +45,9 @@ def admin_dashboard():
 @page_bp.route("/user/dashboard", methods=["GET"])
 @login_required
 def user_dashboard():
-    """Driver portal and vehicle status dashboard (Protected: Logged in users)."""
+    """Driver portal and vehicle status dashboard (Protected: Drivers only)."""
+    if session.get("user_role") == "ADMIN":
+        return redirect(url_for("page_bp.admin_dashboard"))
     return render_template("user_dashboard.html")
 
 @page_bp.route("/vehicles/register", methods=["GET"])

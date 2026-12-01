@@ -615,6 +615,147 @@ class TestEngine4SEWeb(unittest.TestCase):
             Config.SMS_TIMEOUT_SECONDS,
         )
 
+    def test_sms_configuration_error_validation(self):
+        with patch.object(Config, "SMS_PROVIDER", ""):
+            self.assertEqual(NotificationService._sms_configuration_error(), "SMS provider is not configured.")
+
+        with patch.object(Config, "SMS_PROVIDER", "invalid_provider"):
+            self.assertIn("Unsupported SMS_PROVIDER", NotificationService._sms_configuration_error())
+
+        with patch.object(Config, "SMS_PROVIDER", "console"):
+            self.assertIsNone(NotificationService._sms_configuration_error())
+
+        with patch.object(Config, "SMS_PROVIDER", "mock"):
+            self.assertIsNone(NotificationService._sms_configuration_error())
+
+        with (
+            patch.object(Config, "SMS_PROVIDER", "twilio"),
+            patch.object(Config, "TWILIO_ACCOUNT_SID", ""),
+        ):
+            self.assertIn("Twilio requires", NotificationService._sms_configuration_error())
+
+        with (
+            patch.object(Config, "SMS_PROVIDER", "twilio"),
+            patch.object(Config, "TWILIO_ACCOUNT_SID", "AC123"),
+            patch.object(Config, "TWILIO_AUTH_TOKEN", "auth123"),
+            patch.object(Config, "TWILIO_FROM_NUMBER", "+12345"),
+        ):
+            self.assertIsNone(NotificationService._sms_configuration_error())
+
+        with (
+            patch.object(Config, "SMS_PROVIDER", "fast2sms"),
+            patch.object(Config, "FAST2SMS_API_KEY", ""),
+            patch.object(Config, "SMS_API_TOKEN", ""),
+        ):
+            self.assertIn("Fast2SMS requires", NotificationService._sms_configuration_error())
+
+        with (
+            patch.object(Config, "SMS_PROVIDER", "fast2sms"),
+            patch.object(Config, "FAST2SMS_API_KEY", "f2s_key_123"),
+        ):
+            self.assertIsNone(NotificationService._sms_configuration_error())
+
+    def test_console_sms_sender_returns_simulated_id_and_logs(self):
+        details = {
+            "booking_id": 99,
+            "booking_reference": "BK-SIM-1",
+            "driver_name": "Simulated Driver",
+            "driver_phone": "+919876543210",
+            "station_name": "Central Hub",
+            "charger_identifier": "CH-SIM-1",
+            "booking_date": "2030-01-05",
+            "start_time": "10:00",
+            "end_time": "11:00",
+            "status": "CONFIRMED",
+        }
+        msg_id = NotificationService._send_console_sms(details)
+        self.assertTrue(msg_id.startswith("SIM-SMS-99-"))
+
+    def test_twilio_sms_sender_posts_to_twilio_api(self):
+        details = {
+            "booking_id": 101,
+            "booking_reference": "BK-TW-1",
+            "driver_name": "Twilio Driver",
+            "driver_phone": "+1234567890",
+            "station_name": "MG Road",
+            "charger_identifier": "CH-TW-1",
+            "booking_date": "2030-01-06",
+            "start_time": "12:00",
+            "end_time": "13:00",
+            "status": "CONFIRMED",
+        }
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"sid":"SMtest123","status":"queued"}'
+        with (
+            patch.object(Config, "TWILIO_ACCOUNT_SID", "ACtest123"),
+            patch.object(Config, "TWILIO_AUTH_TOKEN", "authtoken123"),
+            patch.object(Config, "TWILIO_FROM_NUMBER", "+18889990000"),
+            patch(
+                "backend.services.notification_service.urlopen",
+                return_value=response,
+            ) as urlopen_mock,
+        ):
+            provider_id = NotificationService._send_twilio_sms(details)
+
+        request = urlopen_mock.call_args.args[0]
+        self.assertEqual(provider_id, "SMtest123")
+        self.assertIn("ACtest123", request.full_url)
+        self.assertEqual(request.get_header("Content-type"), "application/x-www-form-urlencoded")
+        self.assertTrue(request.get_header("Authorization").startswith("Basic "))
+        data_str = request.data.decode("utf-8")
+        self.assertIn("BK-TW-1", data_str)
+        self.assertIn("%2B1234567890", data_str)
+
+    def test_fast2sms_sender_posts_to_fast2sms_api(self):
+        details = {
+            "booking_id": 102,
+            "booking_reference": "BK-F2S-1",
+            "driver_name": "Fast Driver",
+            "driver_phone": "9876543210",
+            "station_name": "Indiranagar Hub",
+            "charger_identifier": "CH-F2S-1",
+            "booking_date": "2030-01-07",
+            "start_time": "14:00",
+            "end_time": "15:00",
+            "status": "CONFIRMED",
+        }
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"return":true,"request_id":"F2S-REQ-99","message":["SMS sent successfully."]}'
+        with (
+            patch.object(Config, "FAST2SMS_API_KEY", "f2skey123"),
+            patch(
+                "backend.services.notification_service.urlopen",
+                return_value=response,
+            ) as urlopen_mock,
+        ):
+            provider_id = NotificationService._send_fast2sms(details)
+
+        request = urlopen_mock.call_args.args[0]
+        self.assertEqual(provider_id, "F2S-REQ-99")
+        self.assertIn("fast2sms.com", request.full_url)
+        self.assertEqual(request.get_header("Authorization"), "f2skey123")
+        payload = json.loads(request.data)
+        self.assertEqual(payload["numbers"], "9876543210")
+        self.assertIn("BK-F2S-1", payload["message"])
+
+    def test_update_profile_unauthenticated(self):
+        res = self.client.put("/api/auth/profile", json={"phone": "9876543210"})
+        self.assertEqual(res.status_code, 401)
+
+    def test_update_profile_invalid_phone(self):
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["user_role"] = "DRIVER"
+
+        with patch("backend.auth_utils._load_current_user_role", return_value="DRIVER"):
+            # Less than 7 digits
+            res = self.client.put("/api/auth/profile", json={"phone": "123"})
+            self.assertEqual(res.status_code, 400)
+            data = res.get_json()
+            self.assertIn("between 7 and 15 digits", data["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

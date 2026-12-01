@@ -68,6 +68,14 @@ class Config:
     SMS_FROM_NUMBER = os.getenv("SMS_FROM_NUMBER", "").strip()
     SMS_TIMEOUT_SECONDS = float(os.getenv("SMS_TIMEOUT_SECONDS", "10"))
 
+    # Twilio SMS configuration
+    TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+    TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+    TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER", "").strip()
+
+    # Fast2SMS configuration (India)
+    FAST2SMS_API_KEY = os.getenv("FAST2SMS_API_KEY", "").strip()
+
     @classmethod
     def validate(cls):
         if cls.ENVIRONMENT != "production":

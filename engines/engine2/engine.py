@@ -986,6 +986,7 @@ class DBMSEngine:
                        b.charger_id, b.booking_date, b.start_time, b.end_time, b.priority,
                        b.status, b.energy_demanded_kwh, b.allocated_at, b.created_at,
                        u.full_name AS driver_name, u.email AS driver_email, u.phone AS driver_phone,
+                       n_sms.status AS sms_status, n_sms.provider_message_id AS sms_provider_id,
                        v.vehicle_number, v.model_name, v.charging_type, v.is_emergency,
                        s.station_name, s.location, s.max_grid_capacity_kw, s.current_load_kw,
                        c.charger_identifier, c.charger_type, c.power_rating_kw, c.status AS charger_status
@@ -994,6 +995,7 @@ class DBMSEngine:
                 JOIN vehicles v ON b.vehicle_id = v.id
                 JOIN stations s ON b.station_id = s.id
                 LEFT JOIN chargers c ON b.charger_id = c.id
+                LEFT JOIN notification_outbox n_sms ON n_sms.booking_id = b.id AND n_sms.channel = 'SMS'
                 WHERE 1=1
             """
             params = []

@@ -117,6 +117,20 @@ def login():
                 "message": "Invalid email or password. Please try again."
             }), 401
 
+        # Strict portal role isolation: prevent drivers from logging into admin portal and vice versa
+        requested_portal = (data.get("portal") or data.get("role") or "").strip().upper()
+        if requested_portal == "ADMIN" and user["role"] != "ADMIN":
+            return jsonify({
+                "status": "error",
+                "message": "Access Denied: Only administrators can log in to the Admin Portal. Drivers must use the Driver Portal."
+            }), 403
+
+        if requested_portal == "DRIVER" and user["role"] != "DRIVER":
+            return jsonify({
+                "status": "error",
+                "message": "Access Denied: Administrator accounts cannot log in to the Driver Portal. Please use the Admin Portal."
+            }), 403
+
         # Clear any prior session and create new authenticated session
         session.clear()
         session["user_id"] = user["id"]
@@ -206,6 +220,85 @@ def get_current_user():
             "status": "error",
             "message": f"Error fetching user profile: {str(e)}"
         }), 500
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
+@auth_bp.route("/api/auth/profile", methods=["PUT"])
+@login_required
+def update_profile():
+    """
+    Update profile details (full_name and phone) for the authenticated user.
+    Ensures drivers can maintain their mobile contact number for SMS notifications.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"status": "error", "message": "A JSON object is required."}), 400
+
+    user_id = session.get("user_id")
+    full_name = data.get("full_name")
+    phone = data.get("phone")
+
+    new_phone_to_set = None
+    update_phone_field = False
+    if "phone" in data:
+        update_phone_field = True
+        if phone is None or (isinstance(phone, str) and not phone.strip()):
+            new_phone_to_set = None
+        elif isinstance(phone, str):
+            cleaned_digits = "".join(filter(str.isdigit, phone))
+            if len(cleaned_digits) < 7 or len(cleaned_digits) > 15:
+                return jsonify({
+                    "status": "error",
+                    "message": "Phone number must contain between 7 and 15 digits."
+                }), 400
+            new_phone_to_set = phone.strip()
+        else:
+            return jsonify({
+                "status": "error",
+                "message": "Phone number must be a string."
+            }), 400
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        conn.autocommit = False
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute("SELECT id, full_name, phone FROM users WHERE id = %s FOR UPDATE", (user_id,))
+        user = cursor.fetchone()
+        if not user:
+            return jsonify({"status": "error", "message": "User not found."}), 404
+
+        new_full_name = full_name.strip() if isinstance(full_name, str) and full_name.strip() else user["full_name"]
+        final_phone = new_phone_to_set if update_phone_field else user["phone"]
+
+        cursor.execute(
+            "UPDATE users SET full_name = %s, phone = %s WHERE id = %s",
+            (new_full_name, final_phone, user_id),
+        )
+        conn.commit()
+
+        session["user_name"] = new_full_name
+
+        return jsonify({
+            "status": "success",
+            "message": "Profile updated successfully.",
+            "user": {
+                "id": user_id,
+                "full_name": new_full_name,
+                "phone": final_phone
+            }
+        }), 200
+
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        return jsonify({"status": "error", "message": f"Error updating profile: {str(e)}"}), 500
     finally:
         if cursor is not None:
             cursor.close()

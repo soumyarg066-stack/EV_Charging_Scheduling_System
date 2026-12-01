@@ -70,6 +70,20 @@ const ApiService = {
     },
 
     /**
+     * PUT /api/auth/profile - Update user profile details (phone, full_name)
+     */
+    async updateProfile(profileData = {}) {
+        const res = await fetch(`${API_BASE}/api/auth/profile`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(profileData)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || "Failed to update profile.");
+        return data;
+    },
+
+    /**
      * POST /api/vehicles - Register new EV (Phase 5)
      */
     async registerVehicle(vehicleData) {
@@ -115,6 +129,16 @@ const ApiService = {
         const res = await fetch(`${API_BASE}/api/stations`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || "Failed to fetch stations.");
+        return data;
+    },
+
+    /**
+     * GET /api/stations/nearby - Find nearby stations using Dijkstra's Algorithm
+     */
+    async getNearbyStations(lat, lng) {
+        const res = await fetch(`${API_BASE}/api/stations/nearby?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || "Failed to compute nearby stations.");
         return data;
     },
 

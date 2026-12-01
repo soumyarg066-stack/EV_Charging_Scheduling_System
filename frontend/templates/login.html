@@ -1,27 +1,83 @@
 {% extends "base.html" %}
 
 {% block title %}Sign In - EV Charging Scheduling System{% endblock %}
-{% block page_title %}User Authentication{% endblock %}
+{% block page_title %}Portal Authentication{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center my-4">
-    <div class="col-md-7 col-lg-5">
-        <div class="card card-custom shadow-sm">
-            <div class="card-header text-center bg-white py-3">
-                <i class="bi bi-box-arrow-in-right text-primary fs-2"></i>
-                <h4 class="fw-bold mb-1 mt-2">Sign In to EV Scheduler</h4>
-                <p class="text-muted small mb-0">Access driver portal or administrative operations</p>
+    <div class="col-md-8 col-lg-5">
+        <div class="card card-custom shadow-sm border-0">
+            <!-- Portal Selector Tabs -->
+            <div class="card-header bg-light p-2 border-bottom">
+                <ul class="nav nav-pills nav-fill" id="portal-tabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-semibold py-2 {% if portal != 'admin' %}active{% endif %}" 
+                                id="driver-tab-btn" 
+                                type="button" 
+                                onclick="switchPortal('driver')">
+                            <i class="bi bi-car-front-fill me-1"></i> Driver Portal
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-semibold py-2 {% if portal == 'admin' %}active bg-danger text-white{% endif %}" 
+                                id="admin-tab-btn" 
+                                type="button" 
+                                onclick="switchPortal('admin')">
+                            <i class="bi bi-shield-lock-fill me-1"></i> Admin Portal
+                        </button>
+                    </li>
+                </ul>
             </div>
-            <div class="card-body p-4">
+
+            <!-- Header Info (Dynamic based on selected portal) -->
+            <div class="card-body text-center pt-4 pb-2">
+                <div id="portal-header-icon">
+                    {% if portal == 'admin' %}
+                    <i class="bi bi-shield-lock-fill text-danger fs-1"></i>
+                    {% else %}
+                    <i class="bi bi-ev-front-fill text-primary fs-1"></i>
+                    {% endif %}
+                </div>
+                <h4 class="fw-bold mb-1 mt-2" id="portal-title">
+                    {% if portal == 'admin' %}Admin Operations Portal{% else %}EV Driver Portal{% endif %}
+                </h4>
+                <p class="text-muted small mb-0" id="portal-subtitle">
+                    {% if portal == 'admin' %}
+                    Restricted access: station control, grid monitoring &amp; conflict recovery
+                    {% else %}
+                    Access your EV dashboard, schedule charging slots, and view charging history
+                    {% endif %}
+                </p>
+                <div class="mt-2" id="portal-badge">
+                    {% if portal == 'admin' %}
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                        <i class="bi bi-lock-fill me-1"></i>Admin Role Required
+                    </span>
+                    {% else %}
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                        <i class="bi bi-person-check-fill me-1"></i>EV Driver Account
+                    </span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="card-body px-4 pt-2 pb-4">
                 <!-- Live Feedback Alert Container -->
                 <div id="login-alert" class="alert d-none py-2 small" role="alert"></div>
 
                 <form id="login-form">
+                    <input type="hidden" id="portal-type" value="{{ 'ADMIN' if portal == 'admin' else 'DRIVER' }}">
+
                     <div class="mb-3">
-                        <label for="login-email" class="form-label fw-semibold small">Email Address</label>
+                        <label for="login-email" class="form-label fw-semibold small" id="email-label">
+                            {% if portal == 'admin' %}Administrator Email{% else %}Driver Email Address{% endif %}
+                        </label>
                         <div class="input-group">
                             <span class="input-group-text"><i class="bi bi-envelope"></i></span>
-                            <input type="email" class="form-control" id="login-email" placeholder="e.g. rahul@example.com" required value="rahul@example.com">
+                            <input type="email" class="form-control" id="login-email" 
+                                   placeholder="{% if portal == 'admin' %}admin@evsystem.com{% else %}e.g. rahul@example.com{% endif %}" 
+                                   required 
+                                   value="{% if portal == 'admin' %}admin@evsystem.com{% else %}rahul@example.com{% endif %}">
                         </div>
                     </div>
 
@@ -29,32 +85,45 @@
                         <label for="login-password" class="form-label fw-semibold small">Password</label>
                         <div class="input-group">
                             <span class="input-group-text"><i class="bi bi-lock"></i></span>
-                            <input type="password" class="form-control" id="login-password" placeholder="Enter password" required value="Driver@123">
+                            <input type="password" class="form-control" id="login-password" 
+                                   placeholder="Enter password" 
+                                   required 
+                                   value="{% if portal == 'admin' %}Admin@12345678{% else %}Driver@123{% endif %}">
                         </div>
                     </div>
 
                     <div class="d-grid mt-4">
-                        <button type="submit" class="btn btn-primary fw-semibold" id="login-submit-btn">
-                            <i class="bi bi-box-arrow-in-right me-1"></i> Sign In
+                        <button type="submit" class="btn fw-semibold {% if portal == 'admin' %}btn-danger{% else %}btn-primary{% endif %}" id="login-submit-btn">
+                            <i class="bi bi-box-arrow-in-right me-1"></i> 
+                            <span id="submit-btn-text">{% if portal == 'admin' %}Sign In as Administrator{% else %}Sign In as Driver{% endif %}</span>
                         </button>
                     </div>
                 </form>
 
-                <!-- Quick Seed Credentials Helper -->
-                <div class="p-3 bg-light rounded-3 mt-3 border small">
-                    <strong class="d-block mb-1 text-dark"><i class="bi bi-key-fill text-warning me-1"></i>Test Credentials (XAMPP Seed Data):</strong>
-                    <div class="d-flex justify-content-between text-muted">
-                        <span>Driver: <code>rahul@example.com</code></span>
-                        <span>Pass: <code>Driver@123</code></span>
+                <!-- Seed Credentials Helper for current portal -->
+                <div class="p-3 bg-light rounded-3 mt-3 border small" id="credentials-helper">
+                    <div id="driver-creds" class="{% if portal == 'admin' %}d-none{% endif %}">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong class="text-dark"><i class="bi bi-key-fill text-warning me-1"></i>Driver Test Account:</strong>
+                            <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 small" onclick="fillCreds('rahul@example.com', 'Driver@123')">Auto Fill</button>
+                        </div>
+                        <div class="text-muted">Email: <code>rahul@example.com</code> &bull; Pass: <code>Driver@123</code></div>
                     </div>
-                    <div class="d-flex justify-content-between text-muted mt-1">
-                        <span>Admin: <code>admin@evsystem.com</code></span>
-                        <span>Pass: <code>Admin@123</code></span>
+                    <div id="admin-creds" class="{% if portal != 'admin' %}d-none{% endif %}">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong class="text-dark"><i class="bi bi-shield-fill text-danger me-1"></i>Admin Test Account:</strong>
+                            <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2 small" onclick="fillCreds('admin@evsystem.com', 'Admin@12345678')">Auto Fill</button>
+                        </div>
+                        <div class="text-muted">Email: <code>admin@evsystem.com</code> &bull; Pass: <code>Admin@12345678</code></div>
                     </div>
                 </div>
 
-                <div class="text-center mt-3 pt-3 border-top">
-                    <p class="small text-muted mb-0">Don't have an account? <a href="/register" class="fw-semibold text-primary">Register Here</a></p>
+                <div class="text-center mt-3 pt-3 border-top" id="portal-footer-link">
+                    {% if portal == 'admin' %}
+                    <p class="small text-muted mb-0">Are you an EV driver? <a href="/login?portal=driver" onclick="switchPortal('driver'); return false;" class="fw-semibold text-primary">Switch to Driver Portal</a></p>
+                    {% else %}
+                    <p class="small text-muted mb-0">Don't have a driver account? <a href="/register" class="fw-semibold text-primary">Register Here</a></p>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -64,6 +133,89 @@
 
 {% block scripts %}
 <script>
+let currentPortal = "{{ 'admin' if portal == 'admin' else 'driver' }}";
+
+function switchPortal(portal) {
+    currentPortal = portal;
+    const loginAlert = document.getElementById("login-alert");
+    loginAlert.className = "alert d-none";
+
+    const driverTab = document.getElementById("driver-tab-btn");
+    const adminTab = document.getElementById("admin-tab-btn");
+    const headerIcon = document.getElementById("portal-header-icon");
+    const portalTitle = document.getElementById("portal-title");
+    const portalSubtitle = document.getElementById("portal-subtitle");
+    const portalBadge = document.getElementById("portal-badge");
+    const portalType = document.getElementById("portal-type");
+    const emailLabel = document.getElementById("email-label");
+    const emailInput = document.getElementById("login-email");
+    const passwordInput = document.getElementById("login-password");
+    const submitBtn = document.getElementById("login-submit-btn");
+    const submitBtnText = document.getElementById("submit-btn-text");
+    const driverCreds = document.getElementById("driver-creds");
+    const adminCreds = document.getElementById("admin-creds");
+    const footerLink = document.getElementById("portal-footer-link");
+
+    if (portal === "admin") {
+        driverTab.className = "nav-link fw-semibold py-2";
+        adminTab.className = "nav-link fw-semibold py-2 active bg-danger text-white";
+
+        headerIcon.innerHTML = `<i class="bi bi-shield-lock-fill text-danger fs-1"></i>`;
+        portalTitle.textContent = "Admin Operations Portal";
+        portalSubtitle.textContent = "Restricted access: station control, grid monitoring & conflict recovery";
+        portalBadge.innerHTML = `<span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-lock-fill me-1"></i>Admin Role Required</span>`;
+
+        portalType.value = "ADMIN";
+        emailLabel.textContent = "Administrator Email";
+        emailInput.placeholder = "admin@evsystem.com";
+        emailInput.value = "admin@evsystem.com";
+        passwordInput.value = "Admin@12345678";
+
+        submitBtn.className = "btn fw-semibold btn-danger";
+        submitBtnText.textContent = "Sign In as Administrator";
+
+        driverCreds.classList.add("d-none");
+        adminCreds.classList.remove("d-none");
+
+        footerLink.innerHTML = `<p class="small text-muted mb-0">Are you an EV driver? <a href="/login?portal=driver" onclick="switchPortal('driver'); return false;" class="fw-semibold text-primary">Switch to Driver Portal</a></p>`;
+
+        if (window.history.pushState) {
+            window.history.pushState(null, "", "/admin/login");
+        }
+    } else {
+        driverTab.className = "nav-link fw-semibold py-2 active";
+        adminTab.className = "nav-link fw-semibold py-2";
+
+        headerIcon.innerHTML = `<i class="bi bi-ev-front-fill text-primary fs-1"></i>`;
+        portalTitle.textContent = "EV Driver Portal";
+        portalSubtitle.textContent = "Access your EV dashboard, schedule charging slots, and view charging history";
+        portalBadge.innerHTML = `<span class="badge bg-primary-subtle text-primary border border-primary-subtle"><i class="bi bi-person-check-fill me-1"></i>EV Driver Account</span>`;
+
+        portalType.value = "DRIVER";
+        emailLabel.textContent = "Driver Email Address";
+        emailInput.placeholder = "e.g. rahul@example.com";
+        emailInput.value = "rahul@example.com";
+        passwordInput.value = "Driver@123";
+
+        submitBtn.className = "btn fw-semibold btn-primary";
+        submitBtnText.textContent = "Sign In as Driver";
+
+        driverCreds.classList.remove("d-none");
+        adminCreds.classList.add("d-none");
+
+        footerLink.innerHTML = `<p class="small text-muted mb-0">Don't have a driver account? <a href="/register" class="fw-semibold text-primary">Register Here</a></p>`;
+
+        if (window.history.pushState) {
+            window.history.pushState(null, "", "/login?portal=driver");
+        }
+    }
+}
+
+function fillCreds(email, password) {
+    document.getElementById("login-email").value = email;
+    document.getElementById("login-password").value = password;
+}
+
 const loginForm = document.getElementById("login-form");
 const loginAlert = document.getElementById("login-alert");
 const submitBtn = document.getElementById("login-submit-btn");
@@ -71,27 +223,27 @@ const submitBtn = document.getElementById("login-submit-btn");
 loginForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     loginAlert.className = "alert d-none";
-    
+
     const email = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
+    const portal = document.getElementById("portal-type").value;
 
     submitBtn.disabled = true;
     submitBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Authenticating...`;
 
     try {
-        const result = await ApiService.loginUser({ email, password });
+        const result = await ApiService.loginUser({ email, password, portal });
         loginAlert.className = "alert alert-success py-2 small d-block";
-        loginAlert.textContent = `${result.message} Redirecting...`;
-        
-        // Redirect to intended target or role dashboard
+        loginAlert.textContent = `${result.message} Redirecting to your dashboard...`;
+
         setTimeout(() => {
-            window.location.href = result.redirect_url || "/user/dashboard";
-        }, 600);
+            window.location.href = result.redirect_url || (portal === "ADMIN" ? "/admin/dashboard" : "/user/dashboard");
+        }, 500);
     } catch (err) {
         loginAlert.className = "alert alert-danger py-2 small d-block";
         loginAlert.textContent = err.message || "Invalid credentials.";
         submitBtn.disabled = false;
-        submitBtn.innerHTML = `<i class="bi bi-box-arrow-in-right me-1"></i> Sign In`;
+        submitBtn.innerHTML = `<i class="bi bi-box-arrow-in-right me-1"></i> <span id="submit-btn-text">${portal === 'ADMIN' ? 'Sign In as Administrator' : 'Sign In as Driver'}</span>`;
     }
 });
 </script>

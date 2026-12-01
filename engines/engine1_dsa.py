@@ -5,6 +5,7 @@ from engines.engine1.engine import (
     GreedyAllocationEngine,
     QueueEngine,
     RecoveryEngine,
+    DijkstraRoutingEngine,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "GreedyAllocationEngine",
     "QueueEngine",
     "RecoveryEngine",
+    "DijkstraRoutingEngine",
 ]

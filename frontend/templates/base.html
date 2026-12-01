@@ -36,15 +36,27 @@
             {% if session.get('user_role') == 'ADMIN' %}
             <li>
                 <a href="/admin/dashboard" class="nav-link">
-                    <i class="bi bi-speedometer2"></i> Admin Dashboard
+                    <i class="bi bi-speedometer2 text-danger"></i> Admin Dashboard
+                </a>
+            </li>
+            {% elif session.get('user_role') == 'DRIVER' %}
+            <li>
+                <a href="/user/dashboard" class="nav-link">
+                    <i class="bi bi-person-badge text-primary"></i> Driver Dashboard
+                </a>
+            </li>
+            {% else %}
+            <li>
+                <a href="/login?portal=driver" class="nav-link">
+                    <i class="bi bi-car-front text-primary"></i> Driver Portal
+                </a>
+            </li>
+            <li>
+                <a href="/admin/login" class="nav-link text-danger-emphasis">
+                    <i class="bi bi-shield-lock text-danger"></i> Admin Portal
                 </a>
             </li>
             {% endif %}
-            <li>
-                <a href="/user/dashboard" class="nav-link">
-                    <i class="bi bi-person-badge"></i> EV User Dashboard
-                </a>
-            </li>
 
             <!-- Engine 1: Scheduling & Optimization (DSA) -->
             <li class="sidebar-heading">Engine 1: Scheduling (DSA)</li>
@@ -58,6 +70,7 @@
                     <i class="bi bi-lightning-charge"></i> Charger Availability
                 </a>
             </li>
+            {% if session.get('user_role') != 'ADMIN' %}
             <li>
                 <a href="/book" class="nav-link">
                     <i class="bi bi-calendar2-plus"></i> Book Slot (Greedy)
@@ -84,18 +97,27 @@
                     <i class="bi bi-hourglass-split"></i> Waiting Queue (FIFO)
                 </a>
             </li>
+            {% else %}
+            <!-- For Admin: OS Queue Monitor -->
+            <li class="sidebar-heading">Engine 3: Priority (OS)</li>
+            <li>
+                <a href="/queue" class="nav-link">
+                    <i class="bi bi-hourglass-split"></i> Live Waiting Queue
+                </a>
+            </li>
+            {% endif %}
 
             <!-- Engine 4: Conflict & Live Monitoring -->
             {% if session.get('user_role') == 'ADMIN' %}
-            <li class="sidebar-heading">Engine 4: Monitoring</li>
+            <li class="sidebar-heading">Engine 4: Monitoring (Admin)</li>
             <li>
                 <a href="/conflicts" class="nav-link">
-                    <i class="bi bi-shield-exclamation"></i> Conflict Monitor
+                    <i class="bi bi-shield-exclamation text-warning"></i> Conflict Monitor
                 </a>
             </li>
             <li>
                 <a href="/recovery" class="nav-link">
-                    <i class="bi bi-arrow-repeat"></i> Auto-Recovery
+                    <i class="bi bi-arrow-repeat text-info"></i> Auto-Recovery
                 </a>
             </li>
             <li>
@@ -115,8 +137,13 @@
             </li>
             {% else %}
             <li>
-                <a href="/login" class="nav-link">
-                    <i class="bi bi-box-arrow-in-right"></i> Login
+                <a href="/login?portal=driver" class="nav-link">
+                    <i class="bi bi-box-arrow-in-right"></i> Driver Sign In
+                </a>
+            </li>
+            <li>
+                <a href="/admin/login" class="nav-link text-danger-emphasis">
+                    <i class="bi bi-shield-lock"></i> Admin Sign In
                 </a>
             </li>
             <li>
@@ -166,8 +193,8 @@
                 </div>
                 {% else %}
                 <div class="d-flex gap-2">
-                    <a href="/login" class="btn btn-sm btn-outline-primary">Sign In</a>
-                    <a href="/register" class="btn btn-sm btn-primary">Register</a>
+                    <a href="/login?portal=driver" class="btn btn-sm btn-outline-primary"><i class="bi bi-car-front me-1"></i>Driver Sign In</a>
+                    <a href="/admin/login" class="btn btn-sm btn-danger"><i class="bi bi-shield-lock me-1"></i>Admin Portal</a>
                 </div>
                 {% endif %}
             </div>

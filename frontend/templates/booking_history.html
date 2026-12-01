@@ -185,11 +185,22 @@ async function loadBookings() {
                 actionBtns = `<span class="text-muted small"><i class="bi bi-lock me-1"></i>Closed</span>`;
             }
 
+            let smsBadge = '';
+            if (b.sms_status === 'SENT') {
+                const isSim = (b.sms_provider_id || '').startsWith('SIM-');
+                smsBadge = `<div class="mt-1"><span class="badge ${isSim ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-success-subtle text-success border border-success-subtle'} small" title="Provider ID: ${b.sms_provider_id || ''}"><i class="bi bi-chat-text-fill me-1"></i>SMS Dispatched ${isSim ? '(Console/Dev Mode)' : 'to ' + (b.driver_phone || '')}</span></div>`;
+            } else if (b.sms_status === 'SKIPPED') {
+                smsBadge = `<div class="mt-1"><span class="badge bg-light text-muted border small"><i class="bi bi-chat-text me-1"></i>SMS Skipped (No Gateway)</span></div>`;
+            } else if (b.sms_status === 'FAILED') {
+                smsBadge = `<div class="mt-1"><span class="badge bg-danger-subtle text-danger border small"><i class="bi bi-chat-text me-1"></i>SMS Failed</span></div>`;
+            }
+
             const tr = document.createElement("tr");
             tr.innerHTML = `
                 <td>
                     <strong class="font-monospace ${isEmerg ? 'text-danger' : 'text-primary'}">${b.booking_reference}</strong>
                     <div class="text-muted small">${b.energy_demanded_kwh ? b.energy_demanded_kwh + ' kWh' : 'Standard'}</div>
+                    ${smsBadge}
                 </td>
                 <td>
                     <span class="fw-semibold">${b.model_name}</span><br>

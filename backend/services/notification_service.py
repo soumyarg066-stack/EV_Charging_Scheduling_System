@@ -1,7 +1,10 @@
+import base64
 import json
 import logging
 import smtplib
 import ssl
+import time
+import urllib.parse
 from email.message import EmailMessage
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -55,15 +58,26 @@ class NotificationService:
     def _sms_configuration_error():
         if not Config.SMS_PROVIDER:
             return "SMS provider is not configured."
-        if Config.SMS_PROVIDER != "http_json":
+        provider = Config.SMS_PROVIDER.lower()
+        supported = {"http_json", "twilio", "fast2sms", "console", "mock", "simulation", "log"}
+        if provider not in supported:
             return f"Unsupported SMS_PROVIDER '{Config.SMS_PROVIDER}'."
-        required = (
-            Config.SMS_API_URL,
-            Config.SMS_API_TOKEN,
-            Config.SMS_FROM_NUMBER,
-        )
-        if not all(required):
-            return "HTTP JSON SMS gateway URL, token, or sender number is missing."
+        if provider == "http_json":
+            required = (
+                Config.SMS_API_URL,
+                Config.SMS_API_TOKEN,
+                Config.SMS_FROM_NUMBER,
+            )
+            if not all(required):
+                return "HTTP JSON SMS gateway URL, token, or sender number is missing."
+        elif provider == "twilio":
+            sender = Config.TWILIO_FROM_NUMBER or Config.SMS_FROM_NUMBER
+            if not Config.TWILIO_ACCOUNT_SID or not Config.TWILIO_AUTH_TOKEN or not sender:
+                return "Twilio requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER (or SMS_FROM_NUMBER)."
+        elif provider == "fast2sms":
+            key = Config.FAST2SMS_API_KEY or Config.SMS_API_TOKEN
+            if not key:
+                return "Fast2SMS requires FAST2SMS_API_KEY (or SMS_API_TOKEN)."
         return None
 
     @staticmethod
@@ -250,14 +264,131 @@ class NotificationService:
 
         return None
 
-    @staticmethod
-    def _send_http_sms(details):
-        body = (
-            f"EV booking confirmed: {details['booking_reference']} at "
-            f"{details['station_name']}, {details['booking_date']} "
-            f"{details['start_time']}-{details['end_time']}, charger "
-            f"{details['charger_identifier']}. Status: {details['status']}."
+    @classmethod
+    def _format_sms_body(cls, details):
+        driver = details.get("driver_name")
+        driver_prefix = f"Dear {driver}, " if driver else ""
+        status_text = "successfully booked and CONFIRMED" if details.get("status") == "CONFIRMED" else details.get("status", "CONFIRMED")
+        return (
+            f"{driver_prefix}EV charging slot {status_text}! "
+            f"Booking Ref: {details['booking_reference']} at {details['station_name']}, "
+            f"Date: {details['booking_date']}, Time: {details['start_time']}-{details['end_time']}, "
+            f"Charger: {details['charger_identifier']}."
         )
+
+    @classmethod
+    def _send_console_sms(cls, details):
+        body = cls._format_sms_body(details)
+        recipient = details.get("driver_phone")
+        provider_id = f"SIM-SMS-{details.get('booking_id')}-{int(time.time())}"
+        logger.info(
+            "SIMULATED SMS SENT: To=%s | Ref=%s | Msg=%s",
+            recipient,
+            details.get("booking_reference"),
+            body,
+        )
+        print(f"\n==================== [SMS NOTIFICATION DISPATCHED] ====================")
+        print(f"To Driver Phone: {recipient}")
+        print(f"Driver Name:     {details.get('driver_name')}")
+        print(f"Message:         {body}")
+        print(f"Status:          DELIVERED (SIMULATED / CONSOLE PROVIDER)")
+        print(f"Provider ID:     {provider_id}")
+        print(f"========================================================================\n")
+        return provider_id
+
+    @classmethod
+    def _send_twilio_sms(cls, details):
+        account_sid = Config.TWILIO_ACCOUNT_SID
+        auth_token = Config.TWILIO_AUTH_TOKEN
+        from_number = Config.TWILIO_FROM_NUMBER or Config.SMS_FROM_NUMBER
+        body = cls._format_sms_body(details)
+        to_number = details.get("driver_phone")
+
+        url = f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json"
+        form_data = urllib.parse.urlencode({
+            "To": to_number,
+            "From": from_number,
+            "Body": body,
+        }).encode("utf-8")
+
+        auth_header = "Basic " + base64.b64encode(f"{account_sid}:{auth_token}".encode("utf-8")).decode("utf-8")
+        req = Request(
+            url,
+            data=form_data,
+            headers={
+                "Authorization": auth_header,
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=Config.SMS_TIMEOUT_SECONDS) as response:
+                resp_text = response.read().decode("utf-8")
+                res_json = json.loads(resp_text) if resp_text else {}
+                return res_json.get("sid") or "TWILIO-SENT"
+        except HTTPError as error:
+            error_body = ""
+            try:
+                error_body = error.read().decode("utf-8", errors="replace")
+            except Exception:
+                pass
+            raise NotificationDeliveryError(
+                f"Twilio SMS delivery failed with HTTP {error.code}: {error_body[:300]}"
+            ) from error
+        except Exception as error:
+            raise NotificationDeliveryError(
+                f"Twilio SMS request failed: {str(error)[:300]}"
+            ) from error
+
+    @classmethod
+    def _send_fast2sms(cls, details):
+        api_key = Config.FAST2SMS_API_KEY or Config.SMS_API_TOKEN
+        body = cls._format_sms_body(details)
+        raw_phone = str(details.get("driver_phone", "")).strip()
+        cleaned_phone = "".join(filter(str.isdigit, raw_phone))
+        if len(cleaned_phone) > 10 and cleaned_phone.startswith("91"):
+            cleaned_phone = cleaned_phone[-10:]
+
+        url = "https://www.fast2sms.com/dev/bulkV2"
+        payload = json.dumps({
+            "route": "q",
+            "message": body,
+            "language": "english",
+            "flash": 0,
+            "numbers": cleaned_phone,
+        }).encode("utf-8")
+
+        req = Request(
+            url,
+            data=payload,
+            headers={
+                "authorization": api_key,
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=Config.SMS_TIMEOUT_SECONDS) as response:
+                resp_text = response.read().decode("utf-8")
+                res_json = json.loads(resp_text) if resp_text else {}
+                if res_json.get("return") is True:
+                    req_id = res_json.get("request_id")
+                    return str(req_id) if req_id else "FAST2SMS-SENT"
+                else:
+                    msg = res_json.get("message")
+                    raise NotificationDeliveryError(f"Fast2SMS error: {msg}")
+        except HTTPError as error:
+            raise NotificationDeliveryError(
+                f"Fast2SMS returned HTTP {error.code}"
+            ) from error
+        except Exception as error:
+            raise NotificationDeliveryError(
+                f"Fast2SMS request failed: {str(error)[:300]}"
+            ) from error
+
+    @classmethod
+    def _send_http_sms(cls, details):
+        body = cls._format_sms_body(details)
         payload = json.dumps(
             {
                 "to": details["driver_phone"],
@@ -348,11 +479,18 @@ class NotificationService:
                     continue
 
                 try:
-                    provider_message_id = (
-                        cls._send_email(details)
-                        if channel == "EMAIL"
-                        else cls._send_http_sms(details)
-                    )
+                    if channel == "EMAIL":
+                        provider_message_id = cls._send_email(details)
+                    else:
+                        sms_provider = (Config.SMS_PROVIDER or "").lower()
+                        if sms_provider in ("console", "mock", "simulation", "log"):
+                            provider_message_id = cls._send_console_sms(details)
+                        elif sms_provider == "twilio":
+                            provider_message_id = cls._send_twilio_sms(details)
+                        elif sms_provider == "fast2sms":
+                            provider_message_id = cls._send_fast2sms(details)
+                        else:
+                            provider_message_id = cls._send_http_sms(details)
                 except NotificationDeliveryError as error:
                     logger.warning(
                         "%s notification delivery failed for booking %s: %s",

@@ -1397,6 +1397,116 @@ class RecoveryEngine:
 
 
 # ---------------------------------------------------------------------------
+# Engine 1 Component D: Dijkstra Shortest Path Navigation for Nearby Stations
+# ---------------------------------------------------------------------------
+
+class DijkstraRoutingEngine:
+    """
+    Computes shortest path routes and nearby charging stations for drivers
+    using Dijkstra's Shortest Path Algorithm over a weighted road network graph.
+    """
+
+    # Road network connecting major charging station hubs
+    # (Adjacency list with road segment distances in km)
+    NETWORK_EDGES = [
+        (1, 5, 4.2),   # Central (MG Rd) <-> Indiranagar
+        (1, 8, 4.5),   # Central <-> Malleshwaram
+        (1, 4, 5.3),   # Central <-> Koramangala
+        (1, 7, 7.8),   # Central <-> Hebbal
+        (5, 3, 11.5),  # Indiranagar <-> Whitefield
+        (5, 4, 4.8),   # Indiranagar <-> Koramangala
+        (4, 2, 3.2),   # Koramangala <-> Silk Board
+        (2, 6, 9.8),   # Silk Board <-> Electronic City
+        (2, 3, 14.5),  # Silk Board <-> Whitefield (via ORR)
+        (8, 7, 5.6),   # Malleshwaram <-> Hebbal
+        (7, 3, 16.0),  # Hebbal <-> Whitefield (via Ring Road)
+    ]
+
+    @staticmethod
+    def haversine_distance(lat1, lon1, lat2, lon2):
+        """Calculate great-circle road distance estimate in km."""
+        import math
+        R = 6371.0  # Earth's radius in km
+        dlat = math.radians(lat2 - lat1)
+        dlon = math.radians(lon2 - lon1)
+        a = (math.sin(dlat / 2) ** 2 +
+             math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
+             math.sin(dlon / 2) ** 2)
+        c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+        return round(R * c * 1.25, 2)  # Urban road winding factor
+
+    @classmethod
+    def find_nearby_stations(cls, driver_lat, driver_lng, stations_list):
+        """
+        Runs Dijkstra's Algorithm from the driver's location to all stations.
+        Returns stations sorted by shortest path distance with travel time estimates and route hops.
+        """
+        import heapq
+        from collections import defaultdict
+
+        if not stations_list:
+            return []
+
+        # 1. Build base road network graph
+        graph = defaultdict(list)
+        for u, v, w in cls.NETWORK_EDGES:
+            graph[u].append((v, w))
+            graph[v].append((u, w))
+
+        # 2. Connect DRIVER node to all stations via direct road access distances
+        driver_node = "DRIVER"
+        for s in stations_list:
+            s_lat = s.get("latitude")
+            s_lng = s.get("longitude")
+            if s_lat is not None and s_lng is not None:
+                direct_dist = cls.haversine_distance(driver_lat, driver_lng, s_lat, s_lng)
+                graph[driver_node].append((s["id"], direct_dist))
+                graph[s["id"]].append((driver_node, direct_dist))
+
+        # 3. Dijkstra's Algorithm with Min-Heap Priority Queue
+        dist = {node: float("inf") for node in graph}
+        dist[driver_node] = 0.0
+
+        # Priority queue stores tuples of (current_dist, current_node, path)
+        pq = [(0.0, driver_node, [driver_node])]
+
+        while pq:
+            d, u, path = heapq.heappop(pq)
+            if d > dist[u]:
+                continue
+
+            for v, weight in graph[u]:
+                if dist[u] + weight < dist[v]:
+                    dist[v] = round(dist[u] + weight, 2)
+                    heapq.heappush(pq, (dist[v], v, path + [v]))
+
+        # 4. Format results
+        results = []
+        for s in stations_list:
+            s_id = s["id"]
+            shortest_km = dist.get(s_id, float("inf"))
+            if shortest_km == float("inf"):
+                continue
+
+            # Estimate drive time assuming average city speed of 30 km/h
+            est_minutes = max(2, round((shortest_km / 30.0) * 60))
+
+            res_item = dict(s)
+            res_item["dijkstra_distance_km"] = shortest_km
+            res_item["estimated_drive_minutes"] = est_minutes
+            res_item["route_hops"] = ["Your Location", s.get("station_name", f"Station #{s_id}")]
+            results.append(res_item)
+
+        # Sort by shortest Dijkstra distance ASC
+        results.sort(key=lambda x: x["dijkstra_distance_km"])
+
+        if results:
+            results[0]["is_closest_recommended"] = True
+
+        return results
+
+
+# ---------------------------------------------------------------------------
 # Engine 1 Unified Class
 # ---------------------------------------------------------------------------
 
@@ -1421,3 +1531,7 @@ class DSAEngine:
     recover_single_booking = RecoveryEngine.recover_single_booking
     recover_disrupted_bookings = RecoveryEngine.recover_disrupted_bookings
     get_recovery_history = RecoveryEngine.get_recovery_history
+
+    # Dijkstra Routing
+    haversine_distance = staticmethod(DijkstraRoutingEngine.haversine_distance)
+    find_nearby_stations = DijkstraRoutingEngine.find_nearby_stations

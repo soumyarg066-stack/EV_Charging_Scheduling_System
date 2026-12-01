@@ -41,4 +41,41 @@ document.addEventListener("DOMContentLoaded", () => {
             link.classList.add("active");
         }
     });
+
+    // 4. Request Desktop Notification permission for booking alerts
+    if ("Notification" in window && Notification.permission === "default") {
+        setTimeout(() => {
+            if (Notification.permission === "default") {
+                Notification.requestPermission();
+            }
+        }, 1500);
+    }
 });
+
+// Global Browser Notification Trigger
+window.triggerBrowserNotification = function(title, options = {}) {
+    if (!("Notification" in window)) return;
+    if (Notification.permission === "granted") {
+        try {
+            new Notification(title, {
+                icon: "https://cdn-icons-png.flaticon.com/512/3103/3103446.png",
+                ...options
+            });
+        } catch (e) {
+            console.warn("Notification error:", e);
+        }
+    } else if (Notification.permission !== "denied") {
+        Notification.requestPermission().then(perm => {
+            if (perm === "granted") {
+                try {
+                    new Notification(title, {
+                        icon: "https://cdn-icons-png.flaticon.com/512/3103/3103446.png",
+                        ...options
+                    });
+                } catch (e) {
+                    console.warn("Notification error:", e);
+                }
+            }
+        });
+    }
+};

@@ -67,6 +67,87 @@ def get_stations():
             conn.close()
 
 
+@station_bp.route("/api/stations/nearby", methods=["GET", "POST"])
+def get_nearby_stations():
+    """
+    Finds and ranks charging stations near the driver's location
+    using Dijkstra's Shortest Path Algorithm (Engine 1 - DSA).
+    """
+    if request.method == "POST":
+        data = request.get_json() or {}
+        lat = data.get("latitude") or data.get("lat")
+        lng = data.get("longitude") or data.get("lng")
+    else:
+        lat = request.args.get("lat") or request.args.get("latitude")
+        lng = request.args.get("lng") or request.args.get("longitude")
+
+    if lat is None or lng is None:
+        return jsonify({
+            "status": "error",
+            "message": "Both latitude ('lat') and longitude ('lng') are required to compute nearby stations."
+        }), 400
+
+    try:
+        driver_lat = float(lat)
+        driver_lng = float(lng)
+    except (ValueError, TypeError):
+        return jsonify({
+            "status": "error",
+            "message": "Invalid latitude or longitude values."
+        }), 400
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        query = """
+            SELECT s.id, s.station_name, s.location, s.latitude, s.longitude,
+                   s.max_grid_capacity_kw, s.current_load_kw, s.status,
+                   COUNT(c.id) AS total_chargers,
+                   COALESCE(SUM(CASE WHEN c.status = 'AVAILABLE' THEN 1 ELSE 0 END), 0) AS available_chargers,
+                   COALESCE(SUM(CASE WHEN c.status = 'OCCUPIED' THEN 1 ELSE 0 END), 0) AS occupied_chargers
+            FROM stations s
+            LEFT JOIN chargers c ON s.id = c.station_id
+            WHERE s.status != 'OFFLINE'
+            GROUP BY s.id
+        """
+        cursor.execute(query)
+        stations = cursor.fetchall()
+
+        for s in stations:
+            s["max_grid_capacity_kw"] = float(s["max_grid_capacity_kw"])
+            s["current_load_kw"] = float(s["current_load_kw"])
+            s["latitude"] = float(s["latitude"]) if s["latitude"] is not None else None
+            s["longitude"] = float(s["longitude"]) if s["longitude"] is not None else None
+            s["total_chargers"] = int(s["total_chargers"])
+            s["available_chargers"] = int(s["available_chargers"])
+            s["occupied_chargers"] = int(s["occupied_chargers"])
+
+        from engines.engine1_dsa import DSAEngine
+        ranked_stations = DSAEngine.find_nearby_stations(driver_lat, driver_lng, stations)
+
+        return jsonify({
+            "status": "success",
+            "algorithm": "Dijkstra's Shortest Path Algorithm (Engine 1 DSA)",
+            "driver_location": {"latitude": driver_lat, "longitude": driver_lng},
+            "count": len(ranked_stations),
+            "stations": ranked_stations
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Error running Dijkstra routing: {str(e)}"
+        }), 500
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
 @station_bp.route("/api/stations/<int:station_id>", methods=["GET"])
 def get_station_by_id(station_id):
     """Retrieves specific charging station details and its attached chargers."""

@@ -52,6 +52,15 @@
                 <!-- Feedback Alert Container -->
                 <div id="booking-alert" class="alert d-none py-3 small" role="alert"></div>
 
+                <!-- Driver Contact / SMS Alert Box -->
+                <div id="driver-phone-banner" class="p-2 px-3 border rounded bg-light small mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-chat-left-dots-fill text-primary fs-6 me-2"></i>
+                        <span>SMS Notification to Driver: <strong id="sms-phone-display" class="text-dark">Checking registered phone...</strong></span>
+                    </div>
+                    <span id="sms-badge" class="badge bg-secondary">Checking...</span>
+                </div>
+
                 <form id="booking-form">
                     <div class="row g-3">
                         <!-- Vehicle Selection -->
@@ -69,6 +78,70 @@
                             <select class="form-select" id="book-station" required>
                                 <option value="">Loading stations...</option>
                             </select>
+                            <div class="form-text small" id="selected-station-distance-note">Distance calculated via Dijkstra shortest path algorithm.</div>
+                        </div>
+
+                        <!-- Nearby Stations Finder with Dijkstra's Algorithm (DSA Engine) -->
+                        <div class="col-12">
+                            <div class="card border-primary-subtle shadow-sm bg-light">
+                                <div class="card-body p-3">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                                        <div>
+                                            <span class="badge bg-primary me-2"><i class="bi bi-geo-alt-fill me-1"></i>DSA Dijkstra Routing</span>
+                                            <strong class="text-dark small">Find Nearby Charging Stations from Your Current Location</strong>
+                                        </div>
+                                        <button type="button" class="btn btn-xs btn-outline-primary btn-sm py-1 mt-2 mt-sm-0" id="btn-detect-gps">
+                                            <i class="bi bi-crosshair me-1"></i>Use My GPS Location
+                                        </button>
+                                    </div>
+
+                                    <div class="row g-2 align-items-center">
+                                        <div class="col-md-8">
+                                            <label class="form-label small text-muted mb-1">Select Driver Starting Location / Area:</label>
+                                            <select class="form-select form-select-sm" id="driver-location-preset">
+                                                <option value="12.9754,77.6066" selected>MG Road / Central Bangalore (12.9754, 77.6066)</option>
+                                                <option value="12.9344,77.6289">Koramangala 4th Block (12.9344, 77.6289)</option>
+                                                <option value="12.9719,77.6412">Indiranagar 100 Feet Road (12.9719, 77.6412)</option>
+                                                <option value="12.9176,77.6238">Silk Board / HSR Layout (12.9176, 77.6238)</option>
+                                                <option value="12.9863,77.7340">Whitefield / ITPL (12.9863, 77.7340)</option>
+                                                <option value="12.8399,77.6770">Electronic City Phase 1 (12.8399, 77.6770)</option>
+                                                <option value="13.0358,77.5970">Hebbal North Gateway (13.0358, 77.5970)</option>
+                                                <option value="12.9982,77.5714">Malleshwaram Metro (12.9982, 77.5714)</option>
+                                                <option value="custom">Enter Custom GPS Coordinates...</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label d-none d-md-block small text-transparent">&nbsp;</label>
+                                            <button type="button" class="btn btn-sm btn-primary w-100" id="btn-run-dijkstra">
+                                                <i class="bi bi-lightning-charge me-1"></i>Calculate Shortest Routes
+                                            </button>
+                                        </div>
+                                        <div class="col-12" id="custom-coords-div" style="display: none;">
+                                            <div class="row g-2">
+                                                <div class="col-6">
+                                                    <input type="number" step="0.0001" class="form-control form-control-sm" id="custom-lat" placeholder="Latitude (e.g. 12.9754)">
+                                                </div>
+                                                <div class="col-6">
+                                                    <input type="number" step="0.0001" class="form-control form-control-sm" id="custom-lng" placeholder="Longitude (e.g. 77.6066)">
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Dijkstra Results Grid -->
+                                    <div id="nearby-stations-panel" class="mt-3 pt-2 border-top">
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <small class="fw-semibold text-primary">
+                                                <i class="bi bi-diagram-3-fill me-1"></i>Nearby Stations Ranked by Dijkstra Shortest Path:
+                                            </small>
+                                            <span class="badge bg-success-subtle text-success small" id="dijkstra-status-pill">Dijkstra Min-Heap Active</span>
+                                        </div>
+                                        <div class="row g-2" id="nearby-cards-container">
+                                            <div class="text-muted small text-center py-2"><span class="spinner-border spinner-border-sm me-1"></span> Calculating nearest charging hubs via Dijkstra...</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Charger Selection (Active in Direct Mode) -->
@@ -214,26 +287,130 @@ async function initVehicles() {
     }
 }
 
-// Load stations
-async function initStations() {
+let allStationsData = [];
+
+// Nearby Stations using Dijkstra's Algorithm (DSA Engine)
+async function calculateDijkstraNearby(lat, lng) {
+    const cardsContainer = document.getElementById("nearby-cards-container");
+    const statusPill = document.getElementById("dijkstra-status-pill");
+
+    cardsContainer.innerHTML = `<div class="text-muted small text-center py-2"><span class="spinner-border spinner-border-sm me-1"></span> Calculating shortest routes via Dijkstra...</div>`;
+    if (statusPill) {
+        statusPill.className = "badge bg-primary-subtle text-primary small";
+        statusPill.textContent = "Computing...";
+    }
+
     try {
-        const res = await ApiService.getStations();
+        const res = await ApiService.getNearbyStations(lat, lng);
+        const nearbyStations = res.stations || [];
+        allStationsData = nearbyStations;
+        cardsContainer.innerHTML = "";
+
+        if (nearbyStations.length === 0) {
+            cardsContainer.innerHTML = `<div class="text-muted small text-center py-2">No stations found in charging network.</div>`;
+            return;
+        }
+
+        if (statusPill) {
+            statusPill.className = "badge bg-success-subtle text-success small";
+            statusPill.textContent = "Dijkstra Min-Heap (Optimal)";
+        }
+
+        // Populate station dropdown ranked by Dijkstra distance
+        const currentSelectedId = stationSelect.value;
         stationSelect.innerHTML = "";
-        (res.stations || []).forEach(s => {
+        nearbyStations.forEach((s) => {
             const opt = document.createElement("option");
             opt.value = s.id;
-            opt.textContent = `${s.station_name} (Max Grid: ${s.max_grid_capacity_kw} kW)`;
+            const distBadge = `[${s.dijkstra_distance_km} km]`;
+            const rec = s.is_closest_recommended ? " ⭐ (Nearest)" : "";
+            opt.textContent = `${distBadge} ${s.station_name}${rec} (Available: ${s.available_chargers}/${s.total_chargers})`;
             stationSelect.appendChild(opt);
         });
 
+        // Retain previous selection if valid, or default to the closest recommended
         const urlParams = new URLSearchParams(window.location.search);
-        const sId = urlParams.get("station_id");
-        if (sId) stationSelect.value = sId;
+        const urlStationId = urlParams.get("station_id");
+        if (urlStationId && nearbyStations.some(s => s.id.toString() === urlStationId.toString())) {
+            stationSelect.value = urlStationId;
+        } else if (currentSelectedId && nearbyStations.some(s => s.id.toString() === currentSelectedId.toString())) {
+            stationSelect.value = currentSelectedId;
+        } else if (nearbyStations.length > 0) {
+            stationSelect.value = nearbyStations[0].id;
+        }
 
+        // Render top nearby station cards
+        nearbyStations.slice(0, 4).forEach((s, idx) => {
+            const col = document.createElement("div");
+            col.className = "col-md-6 col-lg-3";
+            const isClosest = s.is_closest_recommended;
+            const borderCls = isClosest ? "border-success border-2 shadow-sm" : "border";
+            const badgeCls = isClosest ? "bg-success text-white" : "bg-primary-subtle text-primary";
+            const badgeText = isClosest ? '<i class="bi bi-star-fill me-1"></i>Closest' : `#${idx + 1} Nearby`;
+
+            col.innerHTML = `
+                <div class="card h-100 ${borderCls} p-2 bg-white">
+                    <div class="d-flex justify-content-between align-items-start mb-1">
+                        <span class="badge ${badgeCls} small">${badgeText}</span>
+                        <span class="fw-bold text-success small">${s.dijkstra_distance_km} km</span>
+                    </div>
+                    <strong class="small text-truncate" title="${s.station_name}">${s.station_name}</strong>
+                    <div class="text-muted very-small text-truncate mb-1" style="font-size: 0.75rem;">${s.location}</div>
+                    <div class="d-flex justify-content-between align-items-center mt-auto pt-1 border-top" style="font-size: 0.75rem;">
+                        <span class="text-muted"><i class="bi bi-clock me-1"></i>~${s.estimated_drive_minutes} mins</span>
+                        <span class="badge ${s.available_chargers > 0 ? 'bg-info-subtle text-dark' : 'bg-danger-subtle text-danger'}">
+                            ${s.available_chargers}/${s.total_chargers} Available
+                        </span>
+                    </div>
+                    <button type="button" class="btn btn-xs ${isClosest ? 'btn-success' : 'btn-outline-primary'} btn-sm w-100 mt-2 py-0" 
+                            onclick="selectNearbyStation(${s.id})">
+                        <i class="bi bi-check-lg me-1"></i>Select Station
+                    </button>
+                </div>
+            `;
+            cardsContainer.appendChild(col);
+        });
+
+        updateDistanceNote();
         scanCandidates();
     } catch (err) {
-        stationSelect.innerHTML = `<option value="">Error loading stations</option>`;
+        cardsContainer.innerHTML = `<div class="text-danger small text-center py-2">${err.message || 'Error running Dijkstra algorithm.'}</div>`;
+        if (statusPill) {
+            statusPill.className = "badge bg-danger-subtle text-danger small";
+            statusPill.textContent = "Error";
+        }
     }
+}
+
+function selectNearbyStation(stationId) {
+    stationSelect.value = stationId;
+    updateDistanceNote();
+    if (currentMode === "direct") {
+        loadStationChargers();
+    } else {
+        scanCandidates();
+    }
+    stationSelect.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    stationSelect.classList.add("border-success");
+    setTimeout(() => stationSelect.classList.remove("border-success"), 1200);
+}
+
+function updateDistanceNote() {
+    const distanceNote = document.getElementById("selected-station-distance-note");
+    if (!distanceNote) return;
+    const sId = stationSelect.value;
+    const st = allStationsData.find(s => s.id.toString() === sId.toString());
+    if (st && st.dijkstra_distance_km !== undefined) {
+        distanceNote.innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Dijkstra Shortest Path: <strong>${st.dijkstra_distance_km} km</strong> (~${st.estimated_drive_minutes} mins drive) &bull; Grid: ${st.max_grid_capacity_kw} kW</span>`;
+    } else {
+        distanceNote.textContent = "Distance calculated via Dijkstra shortest path algorithm.";
+    }
+}
+
+// Load stations
+async function initStations() {
+    // Run Dijkstra routing with initial preset (MG Road Bangalore)
+    await calculateDijkstraNearby(12.9754, 77.6066);
 }
 
 function updatePriorityBadge() {
@@ -407,6 +584,35 @@ document.getElementById("booking-form")?.addEventListener("submit", async (e) =>
                 energy_demanded_kwh: energy
             });
 
+            function formatNotificationSnippet(notifObj) {
+                if (!notifObj || !notifObj.channels) return '';
+                const sms = notifObj.channels.find(c => c.channel === 'SMS');
+                if (!sms) return '';
+                if (sms.status === 'SENT') {
+                    return `
+                        <div class="mt-2 p-2 bg-white rounded border border-success text-success small">
+                            <i class="bi bi-chat-text-fill me-1"></i>
+                            <strong>SMS Notification Dispatched:</strong> A booking confirmation SMS was sent to your registered phone number.
+                        </div>
+                    `;
+                } else if (sms.status === 'SKIPPED') {
+                    return `
+                        <div class="mt-2 p-2 bg-white rounded border border-secondary text-muted small">
+                            <i class="bi bi-info-circle me-1"></i>
+                            <strong>SMS Notification Notice:</strong> ${sms.error || 'Notification skipped'}.
+                        </div>
+                    `;
+                } else if (sms.status === 'FAILED') {
+                    return `
+                        <div class="mt-2 p-2 bg-white rounded border border-danger text-danger small">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                            <strong>SMS Delivery Alert:</strong> ${sms.error || 'SMS failed to deliver'}.
+                        </div>
+                    `;
+                }
+                return '';
+            }
+
             bookingAlert.className = "alert alert-success py-3 d-block";
             bookingAlert.innerHTML = `
                 <h6 class="fw-bold"><i class="bi bi-shield-check me-1"></i>Slot Reserved Successfully! (Engine 2 DBMS)</h6>
@@ -416,8 +622,16 @@ document.getElementById("booking-form")?.addEventListener("submit", async (e) =>
                     Charger: <strong>${res.booking.charger_identifier} (${res.booking.power_rating_kw} kW)</strong> &bull;
                     Slot: <strong>${res.booking.booking_date} ${res.booking.start_time}-${res.booking.end_time}</strong>
                 </div>
+                ${formatNotificationSnippet(res.notifications)}
             `;
-            setTimeout(() => window.location.href = "/bookings/history", 2200);
+
+            if (window.triggerBrowserNotification) {
+                window.triggerBrowserNotification("EV Charging Slot Confirmed! ⚡", {
+                    body: `Booking ${res.booking.booking_reference} confirmed on charger ${res.booking.charger_identifier} (${res.booking.booking_date} ${res.booking.start_time}-${res.booking.end_time}).`
+                });
+            }
+
+            setTimeout(() => window.location.href = "/bookings/history", 3500);
 
         } else {
             // MODE A: Greedy Allocation (DSA)
@@ -436,6 +650,7 @@ document.getElementById("booking-form")?.addEventListener("submit", async (e) =>
             });
 
             if (allocRes.status === "success" && allocRes.allocation.allocated) {
+                const notifData = allocRes.notifications || allocRes.allocation.notifications;
                 bookingAlert.className = "alert alert-success py-3 d-block";
                 bookingAlert.innerHTML = `
                     <h6 class="fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Greedy Allocation Successful!</h6>
@@ -444,8 +659,16 @@ document.getElementById("booking-form")?.addEventListener("submit", async (e) =>
                         Booking Ref: <strong>${allocRes.allocation.booking_reference}</strong> &bull; 
                         Port: <strong>${allocRes.allocation.charger_identifier} (${allocRes.allocation.power_rating_kw} kW)</strong>
                     </div>
+                    ${formatNotificationSnippet(notifData)}
                 `;
-                setTimeout(() => window.location.href = "/bookings/history", 2200);
+
+                if (window.triggerBrowserNotification) {
+                    window.triggerBrowserNotification("EV Charger Allocated! ⚡", {
+                        body: `Booking ${allocRes.allocation.booking_reference} confirmed on port ${allocRes.allocation.charger_identifier}.`
+                    });
+                }
+
+                setTimeout(() => window.location.href = "/bookings/history", 3500);
             } else {
                 bookingAlert.className = "alert alert-warning py-3 d-block";
                 bookingAlert.innerHTML = `
@@ -482,7 +705,116 @@ document.getElementById("booking-form")?.addEventListener("submit", async (e) =>
     }
 });
 
+// Location preset and Dijkstra search listeners
+const presetSelect = document.getElementById("driver-location-preset");
+const customCoordsDiv = document.getElementById("custom-coords-div");
+const btnRunDijkstra = document.getElementById("btn-run-dijkstra");
+const btnDetectGps = document.getElementById("btn-detect-gps");
+
+presetSelect?.addEventListener("change", (e) => {
+    if (e.target.value === "custom") {
+        customCoordsDiv.style.display = "block";
+    } else {
+        customCoordsDiv.style.display = "none";
+        const [lat, lng] = e.target.value.split(",").map(Number);
+        calculateDijkstraNearby(lat, lng);
+    }
+});
+
+btnRunDijkstra?.addEventListener("click", () => {
+    if (presetSelect.value === "custom") {
+        const lat = parseFloat(document.getElementById("custom-lat").value);
+        const lng = parseFloat(document.getElementById("custom-lng").value);
+        if (isNaN(lat) || isNaN(lng)) {
+            alert("Please enter valid latitude and longitude coordinates.");
+            return;
+        }
+        calculateDijkstraNearby(lat, lng);
+    } else {
+        const [lat, lng] = presetSelect.value.split(",").map(Number);
+        calculateDijkstraNearby(lat, lng);
+    }
+});
+
+btnDetectGps?.addEventListener("click", () => {
+    if (!navigator.geolocation) {
+        alert("Geolocation is not supported by your browser.");
+        return;
+    }
+    btnDetectGps.disabled = true;
+    btnDetectGps.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Locating...`;
+
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            btnDetectGps.disabled = false;
+            btnDetectGps.innerHTML = `<i class="bi bi-crosshair me-1"></i>GPS Detected!`;
+            presetSelect.value = "custom";
+            customCoordsDiv.style.display = "block";
+            document.getElementById("custom-lat").value = pos.coords.latitude.toFixed(4);
+            document.getElementById("custom-lng").value = pos.coords.longitude.toFixed(4);
+            calculateDijkstraNearby(pos.coords.latitude, pos.coords.longitude);
+        },
+        (err) => {
+            btnDetectGps.disabled = false;
+            btnDetectGps.innerHTML = `<i class="bi bi-crosshair me-1"></i>Use My GPS Location`;
+            alert("Unable to retrieve GPS location: " + err.message + ". Using default city coordinates.");
+            calculateDijkstraNearby(12.9754, 77.6066);
+        },
+        { timeout: 7000 }
+    );
+});
+
+stationSelect?.addEventListener("change", () => {
+    updateDistanceNote();
+    if (currentMode === "direct") {
+        loadStationChargers();
+    } else {
+        scanCandidates();
+    }
+});
+
+vehSelect?.addEventListener("change", () => {
+    updatePriorityBadge();
+    scanCandidates();
+});
+
+dateInput?.addEventListener("change", () => {
+    if (currentMode === "direct") checkLiveOverlap();
+    else scanCandidates();
+});
+
+startInput?.addEventListener("change", () => {
+    if (currentMode === "direct") checkLiveOverlap();
+    else scanCandidates();
+});
+
+endInput?.addEventListener("change", () => {
+    if (currentMode === "direct") checkLiveOverlap();
+    else scanCandidates();
+});
+
+// Load driver profile to verify mobile number for SMS notifications
+async function initDriverProfile() {
+    const phoneDisplay = document.getElementById("sms-phone-display");
+    const badge = document.getElementById("sms-badge");
+    try {
+        const res = await ApiService.getMe();
+        if (res && res.user && res.user.phone) {
+            phoneDisplay.textContent = res.user.phone;
+            badge.className = "badge bg-success-subtle text-success border border-success-subtle";
+            badge.innerHTML = `<i class="bi bi-check-circle me-1"></i>SMS Alerts Enabled`;
+        } else {
+            phoneDisplay.innerHTML = `<span class="text-danger fw-semibold">No phone number registered!</span> <span class="text-muted small">(SMS confirmation cannot be delivered)</span>`;
+            badge.className = "badge bg-warning-subtle text-warning-emphasis border border-warning-subtle";
+            badge.innerHTML = `<a href="/user/dashboard" class="text-decoration-none fw-semibold"><i class="bi bi-telephone-plus me-1"></i>Add Phone Number</a>`;
+        }
+    } catch (e) {
+        if (phoneDisplay) phoneDisplay.textContent = "Driver profile not loaded.";
+    }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
+    await initDriverProfile();
     await initVehicles();
     await initStations();
 });
